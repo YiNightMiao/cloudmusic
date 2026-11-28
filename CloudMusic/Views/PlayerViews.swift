@@ -1,0 +1,681 @@
+import SwiftUI
+import AVKit
+import MediaPlayer
+
+struct MiniPlayerView: View {
+    let tracksGeometry: Bool
+    let progress: CGFloat
+    let onPull: (DragGesture.Value) -> Void
+    let onPullEnded: (DragGesture.Value) -> Void
+    let onPullCancelled: () -> Void
+    @Environment(MusicPlayer.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if let song = player.song {
+            HStack(spacing: 9) {
+                Button { player.isExpanded = true } label: {
+                    HStack(spacing: 12) {
+                        cover(song)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(song.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(player.error ?? (player.isPreview ? "播放器预览" : song.artistName))
+                                .font(.caption).foregroundStyle(player.error == nil ? .secondary : Theme.accent)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("展开播放器")
+                .accessibilityValue("\(song.name)，\(song.artistName)")
+                .modifier(PlayerPullGesture(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
+                Button { player.togglePlayback() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title3).frame(width: 44, height: 44)
+                        .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer)))
+                }
+                .disabled(player.isPreview)
+                .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
+                Button { player.next() } label: {
+                    Image(systemName: "forward.fill").font(.title3).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("下一首")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .padding(.leading, 8).padding(.trailing, 4).padding(.vertical, 6)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15))
+            .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(.primary.opacity(0.07)) }
+            .transformAnchorPreference(key: MiniPlayerFrames.self, value: .bounds) { frames, anchor in
+                if tracksGeometry { frames.surface = anchor }
+            }
+            .modifier(PlayerPhaseOpacity(progress: 1 - progress, start: reduceMotion ? 0 : 0.67, end: 1))
+        }
+    }
+
+    @ViewBuilder
+    private func cover(_ song: Song) -> some View {
+        Artwork(url: song.artworkURL, asset: song.previewArtwork, radius: 7)
+            .frame(width: 44, height: 44)
+            .anchorPreference(key: MiniPlayerFrames.self, value: .bounds) {
+                tracksGeometry ? MiniPlayerFrames(artwork: $0) : MiniPlayerFrames()
+            }
+    }
+}
+
+struct NowPlayingView: View {
+    let onCollapse: () -> Void
+    let onPull: (DragGesture.Value) -> Void
+    let onPullEnded: (DragGesture.Value) -> Void
+    let onPullCancelled: () -> Void
+    @Environment(MusicPlayer.self) private var player
+    @Environment(MusicLibrary.self) private var library
+    @Environment(\.showSongDetails) private var showSongDetails
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AccessibilityFocusState private var collapseFocused: Bool
+    @State private var panel = Panel.artwork
+    @State private var forwardTaps = 0
+    @State private var backwardTaps = 0
+
+    private enum Panel { case artwork, lyrics, queue }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let shortLandscape = size.height < 430 && size.width > size.height
+            let wide = size.width >= 740 && size.width > size.height * 0.95
+            let horizontal = min(max(19, size.width * 0.05), 76)
+            let gap = min(62, size.width * 0.06)
+
+            if let song = player.song {
+                VStack(spacing: shortLandscape ? 0 : 7) {
+                    grabber(compact: shortLandscape)
+                    if wide && !shortLandscape {
+                        let column = min(435, (size.width - 2 * horizontal - gap) * 0.47)
+                        HStack(spacing: panel == .artwork ? 0 : gap) {
+                            VStack(spacing: 12) {
+                                coverSlot(song, inset: 6)
+                                playback(song, compact: false, artworkInHeader: false)
+                            }
+                            .frame(width: column)
+
+                            if panel != .artwork {
+                                panelContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        }
+                        .frame(maxWidth: 1260)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if shortLandscape {
+                        let available = max(0, size.width - 2 * horizontal - gap)
+                        let leftWidth = min(435, available * 0.47)
+                        HStack(spacing: gap) {
+                            if panel == .artwork {
+                                coverSlot(song, inset: 4).frame(width: leftWidth)
+                                playback(song, compact: true, artworkInHeader: false)
+                                    .frame(maxWidth: 410, maxHeight: .infinity)
+                            } else {
+                                playback(song, compact: true, artworkInHeader: true)
+                                    .frame(width: leftWidth, alignment: .center)
+                                panelContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        }
+                        .frame(maxWidth: 1260)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        VStack(spacing: 12) {
+                            ZStack {
+                                if panel == .artwork {
+                                    coverSlot(song, inset: 10)
+                                        .transition(.opacity)
+                                } else {
+                                    panelContent
+                                }
+                            }
+                            .frame(maxHeight: .infinity)
+                            playback(song, compact: size.height < 650, artworkInHeader: panel != .artwork)
+                        }
+                        .frame(maxWidth: 440)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .padding(.horizontal, horizontal)
+                .padding(.bottom, shortLandscape ? 2 : 6)
+            }
+        }
+        .foregroundStyle(.white)
+        .tint(.white)
+        .environment(\.colorScheme, .dark)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { onCollapse() }
+        .onChange(of: player.isExpanded, initial: true) {
+            collapseFocused = player.isExpanded
+        }
+    }
+
+    private func grabber(compact: Bool) -> some View {
+        Button(action: onCollapse) {
+            Capsule()
+                .fill(.white.opacity(0.46))
+                .frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity, minHeight: compact ? 32 : 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("收起播放器")
+        .accessibilityFocused($collapseFocused)
+        .modifier(PlayerPullGesture(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
+    }
+
+    private func coverSlot(_ song: Song, inset: CGFloat) -> some View {
+        GeometryReader { space in
+            let side = max(0, min(space.size.width, space.size.height - 2 * inset))
+            artworkSlot(song, radius: 19)
+                .frame(width: side, height: side)
+                .position(x: space.size.width / 2, y: space.size.height / 2)
+        }
+        .contentShape(Rectangle())
+        .modifier(PlayerPullGesture(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func artworkSlot(_ song: Song, radius: CGFloat) -> some View {
+        if reduceMotion {
+            Artwork(url: song.artworkURL, asset: song.previewArtwork, radius: radius)
+        } else {
+            Color.clear.anchorPreference(key: ExpandedArtworkFrame.self, value: .bounds) { $0 }
+        }
+    }
+
+    private func playback(_ song: Song, compact: Bool, artworkInHeader: Bool) -> some View {
+        VStack(spacing: compact ? 4 : 10) {
+            HStack(spacing: 10) {
+                if artworkInHeader {
+                    artworkSlot(song, radius: 7)
+                        .frame(width: 43, height: 43)
+                        .transition(.opacity)
+                }
+                Button {
+                    showSongDetails(SongDetails(song: song) { player.togglePlayback() })
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(song.name).font(.title3.bold()).lineLimit(1)
+                        Text(player.isPreview ? "播放器预览" : song.artistName)
+                            .font(.subheadline).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
+                    }
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityHint("查看歌曲详情")
+                .id(song.id)
+                .transition(.opacity)
+                Spacer(minLength: 0)
+                Button { Task { await library.toggleLike(song) } } label: {
+                    Image(systemName: library.likedIDs.contains(song.id) ? "heart.fill" : "heart")
+                        .font(.title3).frame(width: 44, height: 44)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .disabled(player.isPreview || library.updatingLikes.contains(song.id))
+                .opacity(player.isPreview ? 0.45 : 1)
+                .accessibilityLabel(library.likedIDs.contains(song.id) ? "取消喜欢" : "喜欢这首歌")
+            }
+            if let error = player.error ?? library.error {
+                Text(error).font(.caption).lineLimit(2).foregroundStyle(.white.opacity(0.76))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            PlaybackProgress()
+            HStack(spacing: compact ? 15 : 24) {
+                Button { backwardTaps += 1; player.previous() } label: {
+                    Image(systemName: "backward.fill").font(.system(size: 27))
+                        .symbolEffect(.bounce.byLayer.down, options: .speed(1.4), value: backwardTaps)
+                        .frame(width: 48, height: 48)
+                }
+                .buttonStyle(TransportButtonStyle())
+                .accessibilityLabel("上一首")
+                Button { player.togglePlayback() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: compact ? 36 : 45, weight: .medium))
+                        .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer)))
+                        .frame(width: 64, height: compact ? 48 : 60)
+                }
+                .buttonStyle(TransportButtonStyle())
+                .disabled(player.isPreview)
+                .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
+                Button { forwardTaps += 1; player.next() } label: {
+                    Image(systemName: "forward.fill").font(.system(size: 27))
+                        .symbolEffect(.bounce.byLayer.down, options: .speed(1.4), value: forwardTaps)
+                        .frame(width: 48, height: 48)
+                }
+                .buttonStyle(TransportButtonStyle())
+                .accessibilityLabel("下一首")
+            }
+            VolumeSlider()
+            HStack {
+                panelButton(.lyrics, "quote.bubble", "歌词")
+                Spacer()
+                AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("选择音频输出设备")
+                Spacer()
+                panelButton(.queue, "list.bullet", "播放队列")
+            }
+            .padding(.horizontal, 3)
+        }
+        .buttonStyle(PlayerPressStyle())
+        .animation(.easeInOut(duration: reduceMotion ? 0.12 : 0.23), value: song.id)
+        .transition(.opacity)
+    }
+
+    private func panelButton(_ item: Panel, _ symbol: String, _ label: String) -> some View {
+        Button {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(duration: 0.40, bounce: 0.06)) {
+                panel = panel == item ? .artwork : item
+            }
+        } label: {
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white.opacity(panel == item ? 1 : 0.70))
+                .frame(width: 46, height: 44)
+                .background(panel == item ? .white.opacity(0.20) : .clear,
+                            in: RoundedRectangle(cornerRadius: 11))
+        }
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(panel == item ? .isSelected : [])
+    }
+
+    private var panelContent: some View {
+        ZStack {
+            if panel == .lyrics {
+                LyricsView()
+                    .environment(\.playerPull, PlayerPull(changed: onPull, ended: onPullEnded))
+                    .transition(panelTransition(edge: .leading))
+            } else if panel == .queue {
+                QueueView()
+                    .transition(panelTransition(edge: .trailing))
+            }
+        }
+    }
+
+    private func panelTransition(edge: Edge) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        let direction: CGFloat = edge == .leading ? -15 : 15
+        return .opacity.combined(with: .offset(x: direction, y: 6))
+    }
+}
+
+private struct PlaybackProgress: View {
+    @Environment(MusicPlayer.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scrubbing = false
+    @State private var scrubPosition = 0.0
+
+    var body: some View {
+        let current = scrubbing ? scrubPosition : player.elapsed
+        let duration = player.duration
+        let fraction = duration > 0 ? min(max(current / duration, 0), 1) : 0
+        return VStack(spacing: 2) {
+            ElasticSlider(value: fraction, valueAnimation: .linear(duration: 0.25),
+                          accessibilityStep: duration > 0 ? 10 / duration : 0.05,
+                          onEditingChanged: { editing in
+                              if editing {
+                                  scrubPosition = player.elapsed
+                                  scrubbing = true
+                              } else {
+                                  player.seek(to: scrubPosition)
+                                  scrubbing = false
+                              }
+                          },
+                          onChange: { scrubPosition = $0 * duration })
+                .id(player.song?.id)
+                .disabled(duration <= 0)
+                .onChange(of: player.song?.id) { scrubbing = false }
+                .accessibilityLabel("播放进度")
+                .accessibilityValue("\(formatTime(current))，总计 \(formatTime(duration))")
+
+            HStack {
+                Text(formatTime(current))
+                Spacer()
+                Text("−" + formatTime(max(0, player.duration - current)))
+            }
+            .font(.caption2.monospacedDigit().weight(scrubbing ? .semibold : .regular))
+            .foregroundStyle(.white.opacity(scrubbing ? 0.92 : 0.6))
+            .offset(y: scrubbing && !reduceMotion ? 4 : 0)
+            .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.2), value: scrubbing)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct PlayerPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.62 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1)
+            .animation(reduceMotion ? nil : .spring(duration: 0.23, bounce: 0.22), value: configuration.isPressed)
+    }
+}
+
+private struct TransportButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        configuration.label
+            .scaleEffect(pressed && !reduceMotion ? 0.84 : 1)
+            .opacity(pressed ? 0.8 : 1)
+            .background {
+                Circle()
+                    .fill(.white.opacity(pressed ? 0.13 : 0))
+                    .padding(-6)
+                    .scaleEffect(pressed || reduceMotion ? 1 : 0.6)
+            }
+            .contentShape(Rectangle())
+            .animation(pressed ? .easeOut(duration: 0.1) : .spring(duration: 0.42, bounce: 0.32), value: pressed)
+    }
+}
+
+private struct QueueView: View {
+    @Environment(MusicPlayer.self) private var player
+    @Environment(MusicLibrary.self) private var library
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("接下来播放").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { player.isShuffled.toggle() } label: {
+                    Image(systemName: "shuffle").frame(width: 40, height: 38)
+                        .background(player.isShuffled ? .white.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .accessibilityLabel("随机播放")
+                .accessibilityAddTraits(player.isShuffled ? .isSelected : [])
+                Button { player.repeatOne.toggle() } label: {
+                    Image(systemName: player.repeatOne ? "repeat.1" : "repeat").frame(width: 40, height: 38)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .accessibilityLabel(player.repeatOne ? "单曲循环，轻点切换为列表循环" : "列表循环，轻点切换为单曲循环")
+            }
+            .buttonStyle(PlayerPressStyle())
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(player.queue.enumerated()), id: \.offset) { _, song in
+                            SongRow(song: song, isCurrent: player.song?.id == song.id) {
+                                player.play(song, queue: player.queue, api: library.api)
+                            }
+                            if song.id == player.song?.id {
+                                Color.clear.frame(height: 0).id("playing")
+                            }
+                            Divider().overlay(.white.opacity(0.08)).padding(.leading, 61)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .defaultScrollAnchor(.top)
+                .onAppear { proxy.scrollTo("playing", anchor: .center) }
+                .onChange(of: player.song?.id) {
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.03)) {
+                        proxy.scrollTo("playing", anchor: .center)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 3)
+    }
+}
+
+struct LyricsView: View {
+    @Environment(MusicPlayer.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("showsLyricTranslation") private var showsTranslation = true
+    @State private var heights: [Int: CGFloat] = [:]
+    @State private var manualOffset: CGFloat?
+    @State private var dragBase: CGFloat?
+    @State private var gliding = false
+    @State private var resumeToken = 0
+    @State private var pressedIndex: Int?
+    @State private var pullingPlayer = false
+    @Environment(\.playerPull) private var playerPull
+
+    private let spacing: CGFloat = 2
+
+    var body: some View {
+        if player.lyrics.isEmpty {
+            Group {
+                if player.isLoadingLyrics {
+                    MusicLoadingIndicator()
+                } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "quote.bubble").font(.largeTitle)
+                        Text("暂无同步歌词").font(.headline)
+                    }
+                    .foregroundStyle(.white.opacity(0.64))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            GeometryReader { geometry in
+                let anchor = geometry.size.height * 0.16
+                let tops = lineTops()
+                let active = player.activeLyricIndex
+                let follow = anchor - (active.map { tops[$0] } ?? 0)
+                let offset = manualOffset ?? follow
+                let lower = anchor - (tops.last ?? 0)
+                let measured = heights.count == player.lyrics.count
+                let fontSize: CGFloat = geometry.size.width < 500 ? 29 : 35
+
+                VStack(alignment: .leading, spacing: spacing) {
+                    ForEach(Array(player.lyrics.enumerated()), id: \.element.id) { index, line in
+                        let distance = index - (active ?? -1)
+                        let pressed = pressedIndex == index
+                        lyricLine(line, isActive: distance == 0, pressed: pressed, fontSize: fontSize)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, fontSize * 0.3)
+                            .background {
+                                RoundedRectangle(cornerRadius: fontSize * 0.3, style: .continuous)
+                                    .fill(.white.opacity(pressed ? 0.14 : 0))
+                                    .animation(.easeOut(duration: pressed ? 0.1 : 0.25), value: pressed)
+                            }
+                            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: fontSize * 0.3, style: .continuous))
+                            .hoverEffect(.highlight)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { jump(to: line.time) }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[index] = $0 }
+                        .blur(radius: pressed ? 0 : blur(distance))
+                        .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.97, anchor: .leading)
+                        .animation(abs(distance) <= 10 ? appearance(distance) : nil, value: distance == 0)
+                        .offset(y: offset)
+                        .animation(measured && abs(distance) <= 12 ? motion(distance) : nil, value: offset)
+                        .accessibilityAddTraits(distance == 0 ? .isSelected : [])
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+                .clipped()
+                .contentShape(Rectangle())
+                .highPriorityGesture(DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let moved = abs(value.translation.height) > 8 || abs(value.translation.width) > 8
+                        if dragBase == nil && !moved {
+                            if pressedIndex == nil {
+                                pressedIndex = lineIndex(at: value.startLocation.y, tops: tops, offset: offset)
+                            }
+                            return
+                        }
+                        pressedIndex = nil
+                        if pullingPlayer {
+                            playerPull?.changed(value)
+                            return
+                        }
+                        if dragBase == nil, let playerPull, value.translation.height > abs(value.translation.width),
+                           (manualOffset ?? follow) >= anchor - 1 {
+                            pullingPlayer = true
+                            playerPull.changed(value)
+                            return
+                        }
+                        if dragBase == nil {
+                            dragBase = manualOffset ?? follow
+                            gliding = false
+                            resumeToken += 1
+                        }
+                        manualOffset = rubberBand(dragBase! + value.translation.height, lower: lower, upper: anchor)
+                    }
+                    .onEnded { value in
+                        if pullingPlayer {
+                            pullingPlayer = false
+                            playerPull?.ended(value)
+                            return
+                        }
+                        guard dragBase != nil else {
+                            if let index = pressedIndex { jump(to: player.lyrics[index].time) }
+                            pressedIndex = nil
+                            return
+                        }
+                        let target = (dragBase ?? offset) + value.predictedEndTranslation.height
+                        dragBase = nil
+                        gliding = true
+                        manualOffset = min(max(target, lower), anchor)
+                        resumeToken += 1
+                    })
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 56)
+                    }
+                }
+            }
+            .task(id: resumeToken) {
+                guard manualOffset != nil, dragBase == nil else { return }
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled, dragBase == nil else { return }
+                resume()
+            }
+            .onChange(of: showsTranslation) { heights = [:] }
+            .id(player.song?.id)
+        }
+    }
+
+    @ViewBuilder
+    private func lyricLine(_ line: LyricLine, isActive: Bool, pressed: Bool, fontSize: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Group {
+                if isActive && !line.words.isEmpty && !reduceMotion {
+                    TimelineView(.animation(minimumInterval: 1 / 60, paused: !player.isPlaying)) { context in
+                        let time = player.playbackTime(at: context.date)
+                        Text(line.text)
+                            .textRenderer(KaraokeRenderer(sung: line.sungCharacters(at: time),
+                                                          total: Double(line.text.count)))
+                    }
+                } else {
+                    Text(line.text)
+                }
+            }
+            .font(.system(size: fontSize, weight: .bold))
+            .foregroundStyle(.white.opacity(isActive || pressed ? 1 : 0.34))
+
+            if showsTranslation, let translation = line.translation {
+                Text(translation)
+                    .font(.system(size: fontSize * 0.6, weight: .semibold))
+                    .foregroundStyle(.white.opacity(isActive || pressed ? 0.68 : 0.26))
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func lineIndex(at y: CGFloat, tops: [CGFloat], offset: CGFloat) -> Int? {
+        tops.indices.first { index in
+            let top = tops[index] + offset
+            return y >= top && y < top + (heights[index] ?? 56)
+        }
+    }
+
+    private func lineTops() -> [CGFloat] {
+        var tops: [CGFloat] = []
+        tops.reserveCapacity(player.lyrics.count)
+        var y: CGFloat = 0
+        for index in player.lyrics.indices {
+            tops.append(y)
+            y += (heights[index] ?? 56) + spacing
+        }
+        return tops
+    }
+
+    private func blur(_ distance: Int) -> CGFloat {
+        guard !reduceMotion, manualOffset == nil, distance != 0 else { return 0 }
+        return min(CGFloat(abs(distance)), 3) * 0.8
+    }
+
+    private func appearance(_ distance: Int) -> Animation? {
+        guard !reduceMotion else { return .easeOut(duration: 0.15) }
+        return .easeInOut(duration: 0.45).delay(stagger(distance))
+    }
+
+    private func motion(_ distance: Int) -> Animation? {
+        if dragBase != nil { return nil }
+        if reduceMotion { return .easeOut(duration: 0.2) }
+        if gliding { return .spring(duration: 0.85, bounce: 0) }
+        return .spring(duration: 0.7, bounce: 0.14).delay(stagger(distance))
+    }
+
+    private func stagger(_ distance: Int) -> Double {
+        Double(min(max(distance + 1, 0), 8)) * 0.04
+    }
+
+    private func rubberBand(_ value: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
+        if value > upper { return upper + (value - upper) * 0.32 }
+        if value < lower { return lower - (lower - value) * 0.32 }
+        return value
+    }
+
+    private func jump(to time: Double) {
+        player.seek(to: time)
+        resume()
+    }
+
+    private func resume() {
+        dragBase = nil
+        gliding = true
+        manualOffset = nil
+        resumeToken += 1
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            if manualOffset == nil { gliding = false }
+        }
+    }
+}
+
+private struct KaraokeRenderer: TextRenderer {
+    let sung: Double
+    let total: Double
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        let slices = layout.flatMap { line in line.flatMap { run in Array(run) } }
+        let lit = total > 0 ? sung / total * Double(slices.count) : 0
+        for (index, slice) in slices.enumerated() {
+            let level = min(max(lit - Double(index), 0), 1)
+            var glyph = context
+            glyph.opacity = 0.34 + 0.66 * level
+            glyph.translateBy(x: 0, y: -1.5 * level)
+            glyph.draw(slice)
+        }
+    }
+}
+
+private struct AirPlayButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = .white
+        view.activeTintColor = UIColor(Theme.accent)
+        view.prioritizesVideoDevices = false
+        return view
+    }
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}

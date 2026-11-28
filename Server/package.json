@@ -1,0 +1,16 @@
+{
+  "name": "cloudmusic-api-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NetEase API companion for the CloudMusic iOS application",
+  "scripts": {
+    "start": "node server.cjs"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@neteasecloudmusicapienhanced/api": "4.41.1"
+  },
+  "overrides": {
+    "basic-ftp": "6.2.6"
+  }
+}

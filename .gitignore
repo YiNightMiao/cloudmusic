@@ -1,0 +1,12 @@
+.DS_Store
+build/
+build-device/
+build-*.log
+Delivery/
+node_modules/
+*.xcuserstate
+xcuserdata/
+.env
+Server/.cache/
+build-*/
+npm-audit.json

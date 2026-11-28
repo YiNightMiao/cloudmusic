@@ -1,0 +1,113 @@
+import Foundation
+import AVFoundation
+
+@main
+struct CoreChecks {
+    static func main() async {
+        do { try await run() }
+        catch {
+            print("FAIL \(error.localizedDescription)")
+            exit(1)
+        }
+    }
+
+    static func run() async throws {
+        let modern = Data(#"{"id":1,"name":"Song","ar":[{"id":2,"name":"Artist"}],"al":{"id":3,"name":"Album","picUrl":"http://p1.music.126.net/cover.jpg"},"dt":185500}"#.utf8)
+        let legacy = Data(#"{"id":2,"name":"Older Song","artists":[{"name":"Artist"}],"album":{"name":"Album"},"duration":200000}"#.utf8)
+        let song = try JSONDecoder().decode(Song.self, from: modern)
+        let older = try JSONDecoder().decode(Song.self, from: legacy)
+        precondition(song.artistName == "Artist" && song.duration == 185.5)
+        precondition(song.artworkURL?.scheme == "https")
+        precondition(older.duration == 200 && older.album?.name == "Album")
+        precondition(PreviewCatalog.playlists.count == 6)
+        print("PASS modern and legacy song decoding, preview catalog")
+
+        let lyrics = LyricParser.parse("[offset:-500]\n[ar:Someone]\n[00:01.50][01:02.125]Hello\n[00:01.50]你好\n[00:05]World\n[00:06.9]Again\n[00:09.00]")
+        precondition(lyrics.count == 4)
+        precondition(lyrics[0].time == 1 && lyrics[0].text == "Hello\n你好")
+        precondition(lyrics[1].time == 4.5)
+        precondition(abs(lyrics[2].time - 6.4) < 0.001)
+        precondition(lyrics[3].time == 61.625)
+        precondition(LyricParser.parse("[00:00.00]纯音乐，请欣赏").count == 1)
+        precondition(LyricParser.parse("").isEmpty)
+        print("PASS lyric timestamps, repeated timestamps, translation, offset and empty input")
+
+        let composed = LyricParser.compose(
+            lrc: "[00:01.00]君の名は\n[00:04.00]次の行",
+            translation: "[00:01.05]你的名字\n[00:04.00]//",
+            words: "{\"t\":0,\"c\":[{\"tx\":\"作词\"}]}\n[1000,2000](1000,500,0)君の(1500,1500,0)名は\n[4000,1000](4000,1000,0)次の行")
+        precondition(composed.count == 2 && composed[0].text == "君の名は" && composed[0].words.count == 2)
+        precondition(composed[0].translation == "你的名字" && composed[1].translation == nil)
+        precondition(composed[0].sungCharacters(at: 1.25) == 1 && composed[0].sungCharacters(at: 3) == 4)
+        print("PASS word-timed lyrics, translation matching and sung progress")
+
+        for address in ["https://api.example.com", "https://api.example.com/ncm", "http://127.0.0.1:3000", "http://192.168.1.5:3000", "http://10.0.0.2", "http://172.16.0.1", "http://music.local:3000"] {
+            _ = try APIClient.validatedURL(address)
+        }
+        for address in ["https://", "file:///tmp/anything", "http://example.com", "https://user:pass@example.com", "http://10.example.com", "https://example.com?cookie=123", "http://172.32.0.1"] {
+            do {
+                _ = try APIClient.validatedURL(address)
+                fatalError("Unexpectedly accepted invalid server address")
+            } catch is MusicError { }
+        }
+        print("PASS backend URL validation and local HTTP boundaries")
+
+        for code in 800...803 {
+            let response = try JSONDecoder().decode(QRCheckResponse.self, from: Data("{\"code\":\(code)}".utf8))
+            precondition(response.code == code)
+        }
+        print("PASS all QR login status representations")
+
+        let pages = [
+            0: #"{ "playlist": [{"id":1,"name":"Created","userId":7},{"id":2,"name":"Saved","userId":8,"subscribed":true}], "more":true }"#,
+            2: #"{ "playlist": [{"id":2,"name":"Saved"},{"id":3,"name":"Second page","subscribed":true}], "more":true }"#,
+            4: #"{ "playlists": [{"id":3,"name":"Repeated page"}], "more":true }"#
+        ]
+        var offsets = [Int]()
+        let personal = try await UserPlaylistPage.load { offset in
+            offsets.append(offset)
+            return try JSONDecoder().decode(UserPlaylistPage.self, from: Data(pages[offset]!.utf8))
+        }
+        precondition(offsets == [0, 2, 4] && personal.map(\.id) == [1, 2, 3])
+        precondition(!personal[0].isCollected(by: 7) && personal[1].isCollected(by: 7) && personal[2].isCollected(by: 7))
+        print("PASS personal playlist response, pagination, deduplication and ownership")
+
+        let api = APIClient(baseURL: CommandLine.arguments.contains("--gateway") ? URL(string: "http://127.0.0.1:3000") : nil)
+        if CommandLine.arguments.contains("--live") {
+            let playlists = try await api.playlists()
+            precondition(!playlists.isEmpty)
+            print("PASS live API recommendation decoding (\(playlists.count) playlists)")
+            let result = try await api.search("陈奕迅")
+            precondition(!(result.songs ?? []).isEmpty)
+            print("PASS live API search decoding (\(result.songs?.count ?? 0) songs)")
+            let songs = try await api.songs(playlistID: playlists[0].id)
+            precondition(!songs.isEmpty)
+            print("PASS live API playlist tracks (\(songs.count) songs)")
+            let lines = try await api.lyrics(songID: songs[0].id)
+            print("PASS live API lyric decoding (\(lines.count) lines)")
+            if let lemon = try await api.search("Lemon 米津玄師").songs?.first {
+                let lemonLines = try await api.lyrics(songID: lemon.id)
+                let album = try await api.album(id: lemon.album?.id ?? 0)
+                print("PASS live word lyrics (\(lemonLines.filter { !$0.words.isEmpty }.count) timed, \(lemonLines.filter { $0.translation != nil }.count) translated of \(lemonLines.count)); album \(album.album.name) \(album.songs?.count ?? 0) songs")
+            }
+        }
+        if CommandLine.arguments.contains("--qr") {
+            let key: QRKeyResponse = try await api.request("login/qr/key")
+            let qr: QRCreateResponse = try await api.request("login/qr/create", parameters: ["key": key.data.unikey])
+            precondition(URL(string: qr.data.qrurl)?.host == "music.163.com")
+            let check: QRCheckResponse = try await api.request("login/qr/check", parameters: ["key": key.data.unikey, "noCookie": "true"])
+            precondition(check.code == 801)
+            print("PASS live QR generation and waiting-for-scan response")
+        }
+        if CommandLine.arguments.contains("--stream") {
+            let args = CommandLine.arguments
+            let id = args.firstIndex(of: "--stream").flatMap { args.dropFirst($0 + 1).first }.flatMap(Int.init)
+            let url = try await api.streamURL(songID: id ?? 33894312)
+            let asset = AVURLAsset(url: url)
+            let playable = try await asset.load(.isPlayable)
+            let duration = try await asset.load(.duration).seconds
+            precondition(playable && duration.isFinite && duration > 0)
+            print("PASS live stream URL and AVFoundation media loading (\(Int(duration)) seconds)")
+        }
+    }
+}
