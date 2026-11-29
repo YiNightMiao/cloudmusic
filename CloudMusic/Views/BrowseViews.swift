@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ListenView: View {
     @Environment(MusicLibrary.self) private var library
@@ -247,10 +248,12 @@ struct PlaylistDetailView: View {
     let playlist: Playlist
     @Environment(MusicLibrary.self) private var library
     @Environment(MusicPlayer.self) private var player
+    @Environment(\.scenePhase) private var scenePhase
     @State private var songs: [Song] = []
     @State private var loading = true
     @State private var error: String?
     @State private var collectionError: String?
+    @State private var collectionHandoffConnection: UUID?
 
     var body: some View {
         ScrollView {
@@ -283,13 +286,40 @@ struct PlaylistDetailView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: library.connectionID) { await load() }
+        .refreshable { await library.refreshPersonalLibrary() }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, let connection = collectionHandoffConnection else { return }
+            collectionHandoffConnection = nil
+            guard connection == library.connectionID else { return }
+            Task { await library.refreshPersonalLibrary() }
+        }
         .alert("收藏操作失败", isPresented: Binding(
             get: { collectionError != nil },
             set: { if !$0 { collectionError = nil } }
-        )) {
+        ), presenting: collectionError) { _ in
+            if library.isDirect && library.isLoggedIn {
+                Button("前往网易云音乐") { Task { await openNetEasePlaylist() } }
+            }
             Button("好", role: .cancel) { collectionError = nil }
-        } message: {
-            Text(collectionError ?? "")
+        } message: { message in
+            if library.isDirect && library.isLoggedIn {
+                Text("\(message)\n\n请在网易云音乐使用同一账号完成收藏或取消收藏。返回云间后也可下拉刷新。")
+            } else {
+                Text(message)
+            }
+        }
+    }
+
+    private func openNetEasePlaylist() async {
+        guard let appLink = URL(string: "https://m.music.163.com/m/applink/?scheme=orpheus%3A%2F%2Fplaylist%2F\(playlist.id)"),
+              let webURL = URL(string: "https://music.163.com/playlist?id=\(playlist.id)") else { return }
+        let connection = library.connectionID
+        collectionHandoffConnection = connection
+        if await UIApplication.shared.open(appLink, options: [.universalLinksOnly: true]) { return }
+        guard connection == library.connectionID else { return }
+        if !(await UIApplication.shared.open(webURL)), collectionHandoffConnection == connection {
+            collectionHandoffConnection = nil
+            collectionError = "无法打开网易云音乐歌单，请重试。"
         }
     }
 
