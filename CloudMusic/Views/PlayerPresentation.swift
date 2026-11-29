@@ -59,8 +59,8 @@ struct PlayerPresentation: View {
                             if !reduceMotion, let expanded {
                                 GeometryReader { geometry in
                                     let frame = geometry[expanded]
-                                    let radius = frame.width <= 64 ? 8.0 : 19.0
-                                    let resting = player.isPlaying || player.isPreview || frame.width <= 64
+                                    let radius = frame.width <= 100 ? 8.0 : 19.0
+                                    let resting = player.isPlaying || player.isPreview || frame.width <= 100
                                     let scale: CGFloat = resting ? 1 : 0.8
                                     ZStack {
                                         Artwork(url: song.artworkURL, asset: song.previewArtwork, radius: 0)

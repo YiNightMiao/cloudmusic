@@ -212,6 +212,7 @@ struct NowPlayingView: View {
                         VStack(spacing: 12) {
                             if panel != .artwork {
                                 songHeader(song, artworkInHeader: true, phone: true)
+                                    .padding(.horizontal, 12)
                                     .buttonStyle(PlayerPressStyle())
                                     .transition(.opacity)
                             }
@@ -230,6 +231,7 @@ struct NowPlayingView: View {
                             if !(controlsHidden && panel == .lyrics) {
                                 playback(song, compact: size.height < 650, artworkInHeader: false, phone: true,
                                          showsHeader: panel == .artwork)
+                                    .padding(.horizontal, 12)
                                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 30)))
                             }
                         }
@@ -303,19 +305,19 @@ struct NowPlayingView: View {
     }
 
     private func songHeader(_ song: Song, artworkInHeader: Bool, phone: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: phone ? 13 : 10) {
             if artworkInHeader {
-                artworkSlot(song, radius: 7)
-                    .frame(width: 43, height: 43)
+                artworkSlot(song, radius: 8)
+                    .frame(width: phone ? 68 : 43, height: phone ? 68 : 43)
                     .transition(.opacity)
             }
             Button {
                 showSongDetails(SongDetails(song: song) { player.togglePlayback() })
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(song.name).font(phone ? (artworkInHeader ? .headline : .title2.bold()) : .title3.bold()).lineLimit(1)
+                    Text(song.name).font(phone ? (artworkInHeader ? .title3.bold() : .title2.bold()) : .title3.bold()).lineLimit(1)
                     Text(player.isPreview ? "播放器预览" : song.artistName)
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
+                        .font(phone && artworkInHeader ? .body : .subheadline).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
                 }
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -380,43 +382,46 @@ struct NowPlayingView: View {
             }
             PlaybackProgress()
             HStack(spacing: compact ? 15 : 24) {
-                if phone { Spacer(minLength: 0) }
                 Button { backwardTaps += 1; player.previous() } label: {
-                    Image(systemName: "backward.fill").font(.system(size: phone ? 33 : 27))
+                    Image(systemName: "backward.fill").font(.system(size: phone ? 29 : 27))
                         .symbolEffect(.bounce.byLayer.down, options: .speed(1.4), value: backwardTaps)
                         .frame(width: 48, height: 48)
                 }
                 .buttonStyle(TransportButtonStyle())
+                .frame(maxWidth: phone ? .infinity : nil)
                 .accessibilityLabel("上一首")
                 Button { player.togglePlayback() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: compact ? 36 : (phone ? 50 : 45), weight: .medium))
+                        .font(.system(size: compact ? 36 : (phone ? 42 : 45), weight: .medium))
                         .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer)))
                         .frame(width: 64, height: compact ? 48 : 60)
                 }
                 .buttonStyle(TransportButtonStyle())
+                .frame(maxWidth: phone ? .infinity : nil)
                 .disabled(player.isPreview)
                 .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
-                if phone { Spacer(minLength: 0) }
                 Button { forwardTaps += 1; player.next() } label: {
-                    Image(systemName: "forward.fill").font(.system(size: phone ? 33 : 27))
+                    Image(systemName: "forward.fill").font(.system(size: phone ? 29 : 27))
                         .symbolEffect(.bounce.byLayer.down, options: .speed(1.4), value: forwardTaps)
                         .frame(width: 48, height: 48)
                 }
                 .buttonStyle(TransportButtonStyle())
+                .frame(maxWidth: phone ? .infinity : nil)
                 .accessibilityLabel("下一首")
-                if phone { Spacer(minLength: 0) }
             }
-            .padding(.horizontal, phone ? 18 : 0)
+            .padding(.vertical, phone && !compact ? 10 : 0)
             VolumeSlider()
-            HStack {
+            HStack(spacing: 0) {
                 panelButton(.lyrics, "quote.bubble", "歌词")
-                Spacer()
+                    .frame(maxWidth: phone ? .infinity : nil)
+                if !phone { Spacer() }
                 AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("选择音频输出设备")
-                Spacer()
+                    .frame(maxWidth: phone ? .infinity : nil)
+                if !phone { Spacer() }
                 panelButton(.queue, "list.bullet", "播放队列")
+                    .frame(maxWidth: phone ? .infinity : nil)
             }
-            .padding(.horizontal, phone ? 26 : 3)
+            .padding(.horizontal, phone ? 0 : 3)
             .opacity(phone ? 0.8 : 1)
         }
         .buttonStyle(PlayerPressStyle())
@@ -433,7 +438,7 @@ struct NowPlayingView: View {
         } label: {
             Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(panel == item ? .black.opacity(0.62) : .white.opacity(0.70))
-                .frame(width: 34, height: 34)
+                .frame(width: 38, height: 38)
                 .background(panel == item ? .white.opacity(0.72) : .clear, in: Circle())
                 .frame(width: 46, height: 44)
         }
@@ -625,6 +630,7 @@ struct LyricsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            VStack(spacing: 6) {
             GeometryReader { geometry in
                 let anchor = geometry.size.height * 0.16
                 let tops = lineTops()
@@ -638,7 +644,7 @@ struct LyricsView: View {
                 let offset = manualOffset ?? follow
                 let lower = anchor - (tops.last ?? 0)
                 let measured = heights.count == player.lyrics.count
-                let fontSize: CGFloat = geometry.size.width < 500 ? 29 : 35
+                let fontSize: CGFloat = geometry.size.width < 500 ? 33 : 36
 
                 VStack(alignment: .leading, spacing: spacing) {
                     ForEach(Array(player.lyrics.enumerated()), id: \.element.id) { index, line in
@@ -739,7 +745,6 @@ struct LyricsView: View {
                     }
                 }
             }
-            .overlay(alignment: .bottomLeading) {
                 if player.lyrics.contains(where: { $0.translation != nil }) {
                     Button {
                         withAnimation(.easeInOut(duration: 0.25)) { showsTranslation.toggle() }
@@ -747,13 +752,14 @@ struct LyricsView: View {
                         Image(systemName: "translate")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(showsTranslation ? .black.opacity(0.65) : .white.opacity(0.85))
-                            .frame(width: 30, height: 30)
+                            .frame(width: 38, height: 38)
                             .background(.white.opacity(showsTranslation ? 0.78 : 0.18), in: Circle())
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .padding(.leading, 4)
+                    .padding(.leading, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("显示歌词翻译")
                     .accessibilityAddTraits(showsTranslation ? .isSelected : [])
                 }
@@ -799,6 +805,7 @@ struct LyricsView: View {
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
+        .padding(.trailing, fontSize * 1.1)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
