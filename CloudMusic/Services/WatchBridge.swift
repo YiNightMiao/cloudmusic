@@ -6,6 +6,7 @@ import WatchConnectivity
 final class WatchBridge: NSObject, WCSessionDelegate {
     private weak var player: MusicPlayer?
     private weak var library: MusicLibrary?
+    private var lastSent: (state: String, elapsed: Double, date: Date, playing: Bool)?
 
     func start(player: MusicPlayer, library: MusicLibrary) {
         guard WCSession.isSupported(), self.player == nil else { return }
@@ -21,6 +22,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             _ = player?.song
             _ = player?.isPlaying
             _ = player?.duration
+            _ = player?.elapsed
             _ = library?.userPlaylists
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -35,6 +37,13 @@ final class WatchBridge: NSObject, WCSessionDelegate {
         guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled,
               let player, let library else { return }
         let song = player.song
+        let playlists = library.userPlaylists.prefix(300)
+        let state = "\(song?.id ?? 0)|\(player.isPlaying)|\(player.duration)|\(playlists.map { "\($0.id):\($0.name)" })"
+        let now = Date()
+        if let lastSent, lastSent.state == state {
+            let expected = lastSent.elapsed + (lastSent.playing ? now.timeIntervalSince(lastSent.date) : 0)
+            if abs(player.elapsed - expected) < 1.5 { return }
+        }
         let context: [String: Any] = [
             "title": song?.name ?? "",
             "artist": song?.artistName ?? "",
@@ -42,10 +51,15 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             "isPlaying": player.isPlaying,
             "elapsed": player.elapsed,
             "duration": player.duration,
-            "stamp": Date().timeIntervalSince1970,
-            "playlists": library.userPlaylists.prefix(40).map { ["id": $0.id, "name": $0.name] }
+            "stamp": now.timeIntervalSince1970,
+            "playlists": playlists.map { ["id": $0.id, "name": $0.name] }
         ]
-        try? session.updateApplicationContext(context)
+        do {
+            try session.updateApplicationContext(context)
+            lastSent = (state, player.elapsed, now, player.isPlaying)
+        } catch {
+            lastSent = nil
+        }
     }
 
     private func handle(_ command: String?, playlistID: Int?) {
