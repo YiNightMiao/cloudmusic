@@ -462,7 +462,8 @@ struct LyricsView: View {
                 let anchor = geometry.size.height * 0.16
                 let tops = lineTops()
                 let active = player.activeLyricIndex
-                let follow = anchor - (active.map { tops[$0] } ?? 0)
+                let activeTop = active.flatMap { tops.indices.contains($0) ? tops[$0] : nil } ?? 0
+                let follow = anchor - activeTop
                 let offset = manualOffset ?? follow
                 let lower = anchor - (tops.last ?? 0)
                 let measured = heights.count == player.lyrics.count
@@ -489,12 +490,12 @@ struct LyricsView: View {
                         .blur(radius: pressed ? 0 : blur(distance))
                         .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.97, anchor: .leading)
                         .animation(abs(distance) <= 10 ? appearance(distance) : nil, value: distance == 0)
-                        .offset(y: offset)
-                        .animation(measured && abs(distance) <= 12 ? motion(distance) : nil, value: offset)
                         .accessibilityAddTraits(distance == 0 ? .isSelected : [])
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                .offset(y: offset)
+                .animation(measured ? scrollAnimation : nil, value: offset)
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
                 .clipped()
                 .contentShape(Rectangle())
@@ -618,11 +619,11 @@ struct LyricsView: View {
         return .easeInOut(duration: 0.45).delay(stagger(distance))
     }
 
-    private func motion(_ distance: Int) -> Animation? {
+    private var scrollAnimation: Animation? {
         if dragBase != nil { return nil }
         if reduceMotion { return .easeOut(duration: 0.2) }
         if gliding { return .spring(duration: 0.85, bounce: 0) }
-        return .spring(duration: 0.7, bounce: 0.14).delay(stagger(distance))
+        return .spring(duration: 0.48, bounce: 0)
     }
 
     private func stagger(_ distance: Int) -> Double {
