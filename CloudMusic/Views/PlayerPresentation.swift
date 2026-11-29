@@ -76,6 +76,8 @@ struct PlayerPresentation: View {
                                                                     : .spring(duration: 0.55, bounce: 0), value: player.isPlaying)
                                         .position(x: frame.midX, y: frame.midY)
                                         .animation(.easeInOut(duration: 0.28), value: song.id)
+                                        // Glide between the large cover and the header thumbnail.
+                                        .animation(.spring(duration: 0.5, bounce: 0.14), value: frame)
                                 }
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)

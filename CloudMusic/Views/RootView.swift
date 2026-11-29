@@ -126,7 +126,11 @@ struct RootView: View {
                 if reduceMotion {
                     PlaylistDetailView(playlist: playlist)
                 } else {
+                    // A zoomed destination covers the stack's own inset, so it carries its own mini player.
                     PlaylistDetailView(playlist: playlist)
+                        .safeAreaInset(edge: .bottom, spacing: 6) {
+                            miniPlayer(tab: tab, height: height, enabled: miniInset)
+                        }
                         .navigationTransition(.zoom(sourceID: transition.sourceID(playlist), in: transition.namespace))
                 }
             }
@@ -140,13 +144,18 @@ struct RootView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 6) {
-            if miniInset, player.song != nil {
-                MiniPlayerView(tracksGeometry: tab == selection, progress: playerProgress,
-                               onPull: { updatePull($0, opening: true, height: height) },
-                               onPullEnded: { endPull($0, opening: true, height: height) },
-                               onPullCancelled: cancelPull)
-                    .padding(.horizontal, sizeClass == .compact ? 20 : 12)
-            }
+            miniPlayer(tab: tab, height: height, enabled: miniInset)
+        }
+    }
+
+    @ViewBuilder
+    private func miniPlayer(tab: MusicTab, height: CGFloat, enabled: Bool) -> some View {
+        if enabled, player.song != nil {
+            MiniPlayerView(tracksGeometry: tab == selection, progress: playerProgress,
+                           onPull: { updatePull($0, opening: true, height: height) },
+                           onPullEnded: { endPull($0, opening: true, height: height) },
+                           onPullCancelled: cancelPull)
+                .padding(.horizontal, sizeClass == .compact ? 20 : 12)
         }
     }
 
