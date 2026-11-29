@@ -66,8 +66,10 @@ extension View {
     /// Keeps scrolled content from colliding with the status bar on pages without a navigation bar.
     @ViewBuilder func statusBarScrim(_ enabled: Bool) -> some View {
         if enabled {
-            overlay(alignment: .top) {
-                Color.clear.frame(height: 0).background(.bar, ignoresSafeAreaEdges: .top)
+            if #available(iOS 26.0, *) {
+                scrollEdgeEffectStyle(.soft, for: .top)
+            } else {
+                self
             }
         } else {
             self
