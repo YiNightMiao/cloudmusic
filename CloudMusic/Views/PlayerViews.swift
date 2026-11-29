@@ -132,6 +132,7 @@ struct NowPlayingView: View {
     @AccessibilityFocusState private var collapseFocused: Bool
     @State private var panel = Panel.artwork
     @State private var controlsHidden = false
+    @AppStorage("showsLyricTranslation") private var showsTranslation = true
     @State private var activity = 0
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
@@ -298,28 +299,46 @@ struct NowPlayingView: View {
             .id(song.id)
             .transition(.opacity)
             Spacer(minLength: 0)
-            Button { Task { await library.toggleLike(song) } } label: {
-                Image(systemName: library.likedIDs.contains(song.id) ? "heart.fill" : "heart")
-                    .font(phone ? .body.weight(.semibold) : .title3)
-                    .frame(width: phone ? 34 : 44, height: phone ? 34 : 44)
-                    .background(.white.opacity(phone ? 0.14 : 0), in: Circle())
-                    .frame(width: 44, height: 44)
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .disabled(player.isPreview || library.updatingLikes.contains(song.id))
-            .opacity(player.isPreview ? 0.45 : 1)
-            .accessibilityLabel(library.likedIDs.contains(song.id) ? "取消喜欢" : "喜欢这首歌")
             if phone {
-                Button {
-                    showSongDetails(SongDetails(song: song) { player.togglePlayback() })
+                Menu {
+                    Button {
+                        Task { await library.toggleLike(song) }
+                    } label: {
+                        Label(library.likedIDs.contains(song.id) ? "取消喜欢" : "喜欢",
+                              systemImage: library.likedIDs.contains(song.id) ? "heart.fill" : "heart")
+                    }
+                    .disabled(player.isPreview || library.updatingLikes.contains(song.id))
+                    Button {
+                        showSongDetails(SongDetails(song: song) { player.togglePlayback() })
+                    } label: {
+                        Label("查看专辑与歌曲详情", systemImage: "square.stack")
+                    }
+                    Divider()
+                    Toggle(isOn: $showsTranslation) { Label("显示歌词翻译", systemImage: "translate") }
+                    Toggle(isOn: Binding(get: { player.repeatOne }, set: { player.repeatOne = $0 })) {
+                        Label("单曲循环", systemImage: "repeat.1")
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.body.weight(.bold))
-                        .frame(width: 34, height: 34)
-                        .background(.white.opacity(0.14), in: Circle())
+                        .frame(width: 30, height: 30)
+                        .background(.white.opacity(0.16), in: Circle())
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("更多")
+            } else {
+                Button { Task { await library.toggleLike(song) } } label: {
+                    Image(systemName: library.likedIDs.contains(song.id) ? "heart.fill" : "heart")
+                        .font(phone ? .body.weight(.semibold) : .title3)
+                        .frame(width: phone ? 34 : 44, height: phone ? 34 : 44)
+                        .background(.white.opacity(phone ? 0.14 : 0), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .disabled(player.isPreview || library.updatingLikes.contains(song.id))
+                .opacity(player.isPreview ? 0.45 : 1)
+                .accessibilityLabel(library.likedIDs.contains(song.id) ? "取消喜欢" : "喜欢这首歌")
             }
         }
     }
@@ -498,22 +517,15 @@ private struct QueueView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text("接下来播放").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button { player.isShuffled.toggle() } label: {
-                    Image(systemName: "shuffle").frame(width: 40, height: 38)
-                        .background(player.isShuffled ? .white.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            HStack(spacing: 10) {
+                modeCapsule("shuffle", on: player.isShuffled, label: "随机播放") { player.isShuffled.toggle() }
+                modeCapsule(player.repeatOne ? "repeat.1" : "repeat", on: player.repeatOne,
+                            label: player.repeatOne ? "单曲循环，轻点切换为列表循环" : "列表循环，轻点切换为单曲循环") {
+                    player.repeatOne.toggle()
                 }
-                .accessibilityLabel("随机播放")
-                .accessibilityAddTraits(player.isShuffled ? .isSelected : [])
-                Button { player.repeatOne.toggle() } label: {
-                    Image(systemName: player.repeatOne ? "repeat.1" : "repeat").frame(width: 40, height: 38)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .accessibilityLabel(player.repeatOne ? "单曲循环，轻点切换为列表循环" : "列表循环，轻点切换为单曲循环")
             }
             .buttonStyle(PlayerPressStyle())
+            Text("接下来播放").font(.headline).padding(.top, 8).accessibilityAddTraits(.isHeader)
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -540,6 +552,20 @@ private struct QueueView: View {
             }
         }
         .padding(.horizontal, 3)
+    }
+
+    private func modeCapsule(_ symbol: String, on: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(on ? .black.opacity(0.65) : .white.opacity(0.75))
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background(.white.opacity(on ? 0.78 : 0.14), in: Capsule())
+                .animation(.easeInOut(duration: 0.2), value: on)
+        }
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -578,7 +604,10 @@ struct LyricsView: View {
                 let tops = lineTops()
                 let active = player.activeLyricIndex
                 let activeTop = active.flatMap { tops.indices.contains($0) ? tops[$0] : nil } ?? 0
-                let follow = anchor - activeTop
+                let firstTime = player.lyrics.first?.time ?? 0
+                let intro = active == nil && firstTime >= 2
+                let follow = anchor - activeTop + (intro ? 46 : 0)
+                let pace = linePace(active)
                 let offset = manualOffset ?? follow
                 let lower = anchor - (tops.last ?? 0)
                 let measured = heights.count == player.lyrics.count
@@ -588,7 +617,8 @@ struct LyricsView: View {
                     ForEach(Array(player.lyrics.enumerated()), id: \.element.id) { index, line in
                         let distance = index - (active ?? -1)
                         let pressed = pressedIndex == index
-                        lyricLine(line, isActive: distance == 0, pressed: pressed, fontSize: fontSize)
+                        lyricLine(line, isActive: distance == 0, pressed: pressed, fontSize: fontSize,
+                                  duration: lineDuration(index))
                             .padding(.horizontal, 12)
                             .padding(.vertical, fontSize * 0.3)
                             .background {
@@ -607,13 +637,26 @@ struct LyricsView: View {
                                 .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.97, anchor: .leading)
                         }
                         .accessibilityAddTraits(distance == 0 ? .isSelected : [])
+                        // Each row lags the one above it, so rows spread apart and never overlap while scrolling up.
+                        .geometryGroup()
+                        .offset(y: offset)
+                        .animation(measured ? scrollAnimation(distance, pace: pace) : nil, value: offset)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                // Resolve the scroll as one geometry before SwiftUI applies per-row animations.
-                .geometryGroup()
-                .offset(y: offset)
-                .animation(measured ? scrollAnimation : nil, value: offset)
+                .overlay(alignment: .topLeading) {
+                    if firstTime >= 2 {
+                        IntroDots(duration: firstTime)
+                            .padding(.horizontal, 12)
+                            .frame(height: 46)
+                            .offset(y: offset - 46)
+                            .opacity(intro ? 1 : 0)
+                            .scaleEffect(intro ? 1 : 0.6, anchor: .leading)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: intro)
+                            .animation(measured ? scrollAnimation(0, pace: pace) : nil, value: offset)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
                 .clipped()
                 .contentShape(Rectangle())
@@ -669,6 +712,25 @@ struct LyricsView: View {
                     }
                 }
             }
+            .overlay(alignment: .bottomLeading) {
+                if player.lyrics.contains(where: { $0.translation != nil }) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.25)) { showsTranslation.toggle() }
+                    } label: {
+                        Image(systemName: "translate")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(showsTranslation ? .black.opacity(0.65) : .white.opacity(0.85))
+                            .frame(width: 30, height: 30)
+                            .background(.white.opacity(showsTranslation ? 0.78 : 0.18), in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 4)
+                    .accessibilityLabel("显示歌词翻译")
+                    .accessibilityAddTraits(showsTranslation ? .isSelected : [])
+                }
+            }
             .task(id: resumeToken) {
                 guard manualOffset != nil, dragBase == nil else { return }
                 try? await Task.sleep(for: .seconds(3))
@@ -681,15 +743,20 @@ struct LyricsView: View {
     }
 
     @ViewBuilder
-    private func lyricLine(_ line: LyricLine, isActive: Bool, pressed: Bool, fontSize: CGFloat) -> some View {
+    private func lyricLine(_ line: LyricLine, isActive: Bool, pressed: Bool, fontSize: CGFloat,
+                           duration: Double) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Group {
-                if isActive && !line.words.isEmpty && !reduceMotion {
+                if isActive && !reduceMotion {
                     TimelineView(.animation(minimumInterval: 1 / 60, paused: !player.isPlaying)) { context in
                         let time = player.playbackTime(at: context.date)
+                        let total = Double(line.text.count)
+                        // Lines without word timing sweep evenly over the time the line is sung.
+                        let sung = line.words.isEmpty
+                            ? min(max((time - line.time) / duration, 0), 1) * (total + 1)
+                            : line.sungCharacters(at: time)
                         Text(line.text)
-                            .textRenderer(KaraokeRenderer(sung: line.sungCharacters(at: time),
-                                                          total: Double(line.text.count)))
+                            .textRenderer(KaraokeRenderer(sung: sung, total: total))
                     }
                 } else {
                     Text(line.text)
@@ -737,11 +804,25 @@ struct LyricsView: View {
         return .easeInOut(duration: 0.45).delay(stagger(distance))
     }
 
-    private var scrollAnimation: Animation? {
+    private func scrollAnimation(_ distance: Int, pace: Double) -> Animation? {
         if dragBase != nil { return nil }
         if reduceMotion { return .easeOut(duration: 0.2) }
         if gliding { return .spring(duration: 0.85, bounce: 0) }
-        return .spring(duration: 0.48, bounce: 0)
+        let step = Double(min(max(distance + 1, 0), 7))
+        return .spring(duration: pace, bounce: 0).delay(step * pace * 0.075)
+    }
+
+    private func lineDuration(_ index: Int) -> Double {
+        let lyrics = player.lyrics
+        let line = lyrics[index]
+        let gap = index + 1 < lyrics.count ? lyrics[index + 1].time - line.time : 6
+        return min(max(gap * 0.92, 0.4), max(1.2, Double(line.text.count) * 0.42))
+    }
+
+    // Quick lines scroll briskly; long, slow lines ease in more gently.
+    private func linePace(_ active: Int?) -> Double {
+        guard let active, player.lyrics.indices.contains(active) else { return 0.6 }
+        return min(max(0.34 + lineDuration(active) * 0.075, 0.38), 0.78)
     }
 
     private func stagger(_ distance: Int) -> Double {
@@ -767,6 +848,27 @@ struct LyricsView: View {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
             if manualOffset == nil { gliding = false }
+        }
+    }
+}
+
+private struct IntroDots: View {
+    let duration: Double
+    @Environment(MusicPlayer.self) private var player
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !player.isPlaying)) { context in
+            let time = player.playbackTime(at: context.date)
+            let progress = min(max(time / max(duration, 0.1), 0), 1) * 3
+            let breath = 1 + 0.06 * sin(time * 2.2)
+            HStack(spacing: 7) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle()
+                        .fill(.white.opacity(0.3 + 0.7 * min(max(progress - Double(index), 0), 1)))
+                        .frame(width: 11, height: 11)
+                }
+            }
+            .scaleEffect(breath, anchor: .leading)
         }
     }
 }
