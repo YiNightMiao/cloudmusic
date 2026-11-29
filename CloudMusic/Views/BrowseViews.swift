@@ -156,6 +156,11 @@ struct DiscoverView: View {
     }
 }
 
+struct LibraryCategory: Hashable {
+    let title: String
+    let saved: Bool
+}
+
 struct LibraryView: View {
     @Environment(MusicLibrary.self) private var library
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -179,8 +184,8 @@ struct LibraryView: View {
                             let created = library.userPlaylists.filter { !$0.isCollected(by: profile.userId) }
                             if sizeClass == .compact {
                                 VStack(spacing: 0) {
-                                    libraryRow("创建的歌单", icon: "music.note.list", playlists: created)
-                                    libraryRow("收藏的歌单", icon: "star.square.on.square", playlists: saved)
+                                    libraryRow("创建的歌单", icon: "music.note.list", saved: false)
+                                    libraryRow("收藏的歌单", icon: "star.square.on.square", saved: true)
                                 }
                                 playlistSection("最近添加", playlists: Array(library.userPlaylists.prefix(12)))
                             } else {
@@ -201,16 +206,21 @@ struct LibraryView: View {
                 }
             }
         }
+        .navigationDestination(for: LibraryCategory.self) { categoryView($0) }
         .navigationTitle("资料库")
     }
 
-    private func libraryRow(_ title: String, icon: String, playlists: [Playlist]) -> some View {
-        NavigationLink {
-            ScrollView {
-                playlistGrid(playlists).padding(20)
-            }
-            .navigationTitle(title)
-        } label: {
+    private func categoryView(_ category: LibraryCategory) -> some View {
+        let userID = library.profile?.userId
+        let playlists = library.userPlaylists.filter { playlist in
+            userID.map { playlist.isCollected(by: $0) == category.saved } ?? false
+        }
+        return ScrollView { playlistGrid(playlists).padding(20) }
+            .navigationTitle(category.title)
+    }
+
+    private func libraryRow(_ title: String, icon: String, saved: Bool) -> some View {
+        NavigationLink(value: LibraryCategory(title: title, saved: saved)) {
             HStack(spacing: 16) {
                 Image(systemName: icon)
                     .font(.title2)
