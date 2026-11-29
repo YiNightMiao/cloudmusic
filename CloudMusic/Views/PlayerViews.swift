@@ -106,6 +106,7 @@ struct AccessoryMiniPlayer: View {
 }
 
 private struct MiniPullGesture: ViewModifier {
+    @Environment(MusicPlayer.self) private var player
     let enabled: Bool
     let changed: (DragGesture.Value) -> Void
     let ended: (DragGesture.Value) -> Void
@@ -115,7 +116,15 @@ private struct MiniPullGesture: ViewModifier {
         if enabled {
             content.modifier(PlayerPullGesture(changed: changed, ended: ended, cancelled: cancelled))
         } else {
-            content
+            // The tab bar accessory can drop a drag mid-flight, so swipes only act once they finish.
+            content.simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                let x = value.translation.width, y = value.translation.height
+                if -y > max(30, abs(x) * 1.15) {
+                    player.isExpanded = true
+                } else if abs(x) > max(45, abs(y) * 1.25) {
+                    if x < 0 { player.next() } else { player.previous() }
+                }
+            })
         }
     }
 }
