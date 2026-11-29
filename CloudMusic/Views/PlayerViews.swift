@@ -125,6 +125,11 @@ struct NowPlayingView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         VStack(spacing: 12) {
+                            if panel != .artwork {
+                                songHeader(song, artworkInHeader: true, phone: true)
+                                    .buttonStyle(PlayerPressStyle())
+                                    .transition(.opacity)
+                            }
                             ZStack {
                                 if panel == .artwork {
                                     coverSlot(song, inset: 10)
@@ -134,7 +139,8 @@ struct NowPlayingView: View {
                                 }
                             }
                             .frame(maxHeight: .infinity)
-                            playback(song, compact: size.height < 650, artworkInHeader: panel != .artwork, phone: true)
+                            playback(song, compact: size.height < 650, artworkInHeader: false, phone: true,
+                                     showsHeader: panel == .artwork)
                         }
                         .frame(maxWidth: 440)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -189,52 +195,59 @@ struct NowPlayingView: View {
         }
     }
 
-    private func playback(_ song: Song, compact: Bool, artworkInHeader: Bool, phone: Bool = false) -> some View {
-        VStack(spacing: compact ? 4 : (phone ? 20 : 10)) {
-            HStack(spacing: 10) {
-                if artworkInHeader {
-                    artworkSlot(song, radius: 7)
-                        .frame(width: 43, height: 43)
-                        .transition(.opacity)
+    private func songHeader(_ song: Song, artworkInHeader: Bool, phone: Bool) -> some View {
+        HStack(spacing: 10) {
+            if artworkInHeader {
+                artworkSlot(song, radius: 7)
+                    .frame(width: 43, height: 43)
+                    .transition(.opacity)
+            }
+            Button {
+                showSongDetails(SongDetails(song: song) { player.togglePlayback() })
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(song.name).font(phone ? (artworkInHeader ? .headline : .title2.bold()) : .title3.bold()).lineLimit(1)
+                    Text(player.isPreview ? "播放器预览" : song.artistName)
+                        .font(.subheadline).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
                 }
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityHint("查看歌曲详情")
+            .id(song.id)
+            .transition(.opacity)
+            Spacer(minLength: 0)
+            Button { Task { await library.toggleLike(song) } } label: {
+                Image(systemName: library.likedIDs.contains(song.id) ? "heart.fill" : "heart")
+                    .font(phone ? .body.weight(.semibold) : .title3)
+                    .frame(width: phone ? 34 : 44, height: phone ? 34 : 44)
+                    .background(.white.opacity(phone ? 0.14 : 0), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .disabled(player.isPreview || library.updatingLikes.contains(song.id))
+            .opacity(player.isPreview ? 0.45 : 1)
+            .accessibilityLabel(library.likedIDs.contains(song.id) ? "取消喜欢" : "喜欢这首歌")
+            if phone {
                 Button {
                     showSongDetails(SongDetails(song: song) { player.togglePlayback() })
                 } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(song.name).font(phone ? .title2.bold() : .title3.bold()).lineLimit(1)
-                        Text(player.isPreview ? "播放器预览" : song.artistName)
-                            .font(.subheadline).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
-                    }
-                    .frame(minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityHint("查看歌曲详情")
-                .id(song.id)
-                .transition(.opacity)
-                Spacer(minLength: 0)
-                Button { Task { await library.toggleLike(song) } } label: {
-                    Image(systemName: library.likedIDs.contains(song.id) ? "heart.fill" : "heart")
-                        .font(phone ? .body.weight(.semibold) : .title3)
-                        .frame(width: phone ? 34 : 44, height: phone ? 34 : 44)
-                        .background(.white.opacity(phone ? 0.14 : 0), in: Circle())
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.bold))
+                        .frame(width: 34, height: 34)
+                        .background(.white.opacity(0.14), in: Circle())
                         .frame(width: 44, height: 44)
-                        .contentTransition(.symbolEffect(.replace))
                 }
-                .disabled(player.isPreview || library.updatingLikes.contains(song.id))
-                .opacity(player.isPreview ? 0.45 : 1)
-                .accessibilityLabel(library.likedIDs.contains(song.id) ? "取消喜欢" : "喜欢这首歌")
-                if phone {
-                    Button {
-                        showSongDetails(SongDetails(song: song) { player.togglePlayback() })
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.body.weight(.bold))
-                            .frame(width: 34, height: 34)
-                            .background(.white.opacity(0.14), in: Circle())
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("更多")
-                }
+                .accessibilityLabel("更多")
+            }
+        }
+    }
+
+    private func playback(_ song: Song, compact: Bool, artworkInHeader: Bool, phone: Bool = false,
+                          showsHeader: Bool = true) -> some View {
+        VStack(spacing: compact ? 4 : (phone ? 20 : 10)) {
+            if showsHeader {
+                songHeader(song, artworkInHeader: artworkInHeader, phone: phone)
             }
             if let error = player.error ?? library.error {
                 Text(error).font(.caption).lineLimit(2).foregroundStyle(.white.opacity(0.76))
