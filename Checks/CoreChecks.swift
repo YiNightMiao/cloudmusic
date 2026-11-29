@@ -41,6 +41,13 @@ struct CoreChecks {
         precondition(composed[0].sungCharacters(at: 1.25) == 1 && composed[0].sungCharacters(at: 3) == 4)
         print("PASS word-timed lyrics, translation matching and sung progress")
 
+        let seekLines = [LyricLine(time: 0, text: "First"), LyricLine(time: 1.234, text: "Second")]
+        let seekTarget = CMTime(seconds: seekLines[1].time, preferredTimescale: 1_000)
+        precondition(seekTarget.seconds == seekLines[1].time)
+        precondition(LyricLine.activeIndex(in: seekLines, at: seekTarget.seconds - 1.0 / 44_100) == 1)
+        precondition(LyricLine.activeIndex(in: seekLines, at: 1.233) == 0)
+        print("PASS millisecond lyric seeks and sample rounding")
+
         for address in ["https://api.example.com", "https://api.example.com/ncm", "http://127.0.0.1:3000", "http://192.168.1.5:3000", "http://10.0.0.2", "http://172.16.0.1", "http://music.local:3000"] {
             _ = try APIClient.validatedURL(address)
         }

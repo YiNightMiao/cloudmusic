@@ -113,11 +113,13 @@ struct LyricLine: Identifiable, Equatable, Sendable {
     }
 
     static func activeIndex(in lines: [Self], at time: Double) -> Int? {
+        // The media clock may round a seek to a nearby audio sample.
+        let position = time + 0.0005
         var lower = 0
         var upper = lines.count
         while lower < upper {
             let middle = lower + (upper - lower) / 2
-            if lines[middle].time <= time { lower = middle + 1 }
+            if lines[middle].time <= position { lower = middle + 1 }
             else { upper = middle }
         }
         return lower > 0 ? lower - 1 : nil

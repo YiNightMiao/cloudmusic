@@ -207,7 +207,8 @@ final class MusicPlayer {
         guard seconds.isFinite else { return }
         elapsed = max(0, min(seconds, duration))
         guard !isPreview else { return }
-        player.seek(to: CMTime(seconds: elapsed, preferredTimescale: 600),
+        // Lyric timestamps have millisecond precision, finer than the usual 600-timescale seek.
+        player.seek(to: CMTime(seconds: elapsed, preferredTimescale: 1_000),
                     toleranceBefore: .zero, toleranceAfter: .zero)
         updateNowPlaying()
     }
