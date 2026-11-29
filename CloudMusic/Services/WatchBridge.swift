@@ -77,6 +77,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             }
         default: break
         }
+        lastSent = nil
         push()
     }
 
