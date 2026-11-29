@@ -187,7 +187,7 @@ struct LibraryView: View {
                                     libraryRow("创建的歌单", icon: "music.note.list", saved: false)
                                     libraryRow("收藏的歌单", icon: "star.square.on.square", saved: true)
                                 }
-                                playlistSection("最近添加", playlists: Array(library.userPlaylists.prefix(12)))
+                                playlistSection("所有歌单", playlists: library.userPlaylists)
                             } else {
                                 playlistSection("创建的歌单", playlists: created)
                                 playlistSection("收藏的歌单", playlists: saved)
