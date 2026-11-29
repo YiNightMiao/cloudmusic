@@ -487,13 +487,16 @@ struct LyricsView: View {
                             .accessibilityAddTraits(.isButton)
                             .accessibilityAction { jump(to: line.time) }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[index] = $0 }
-                        .blur(radius: pressed ? 0 : blur(distance))
-                        .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.97, anchor: .leading)
-                        .animation(abs(distance) <= 10 ? appearance(distance) : nil, value: distance == 0)
+                        .animation(!pressed && abs(distance) <= 10 ? appearance(distance) : nil) { row in
+                            row.blur(radius: pressed ? 0 : blur(distance))
+                                .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.97, anchor: .leading)
+                        }
                         .accessibilityAddTraits(distance == 0 ? .isSelected : [])
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                // Resolve the scroll as one geometry before SwiftUI applies per-row animations.
+                .geometryGroup()
                 .offset(y: offset)
                 .animation(measured ? scrollAnimation : nil, value: offset)
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
