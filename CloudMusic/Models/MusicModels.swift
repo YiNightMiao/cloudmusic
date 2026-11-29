@@ -85,10 +85,16 @@ struct UserProfile: Decodable, Sendable {
     let avatarUrl: String?
 }
 
-struct LyricWord: Equatable, Sendable {
+struct LyricWord: Hashable, Sendable {
     let start: Double
     let duration: Double
     let text: String
+
+    func progress(at time: Double) -> Double {
+        guard time >= start else { return 0 }
+        guard duration > 0 else { return 1 }
+        return min((time - start) / duration, 1)
+    }
 }
 
 struct LyricLine: Identifiable, Equatable, Sendable {
@@ -97,6 +103,35 @@ struct LyricLine: Identifiable, Equatable, Sendable {
     var translation: String? = nil
     var words: [LyricWord] = []
     var id: Double { time }
+
+    func karaokeSegments(estimatedDuration: Double) -> [LyricWord] {
+        guard words.isEmpty else { return words }
+        let breaks: Set<Character> = ["，", "。", "、", "？", "！", "；", ",", ".", "?", "!", ";", "…", "—"]
+        var phrases: [String] = []
+        var phrase = ""
+        var endsPhrase = false
+        for character in text {
+            let pause = breaks.contains(character) || character.isNewline
+            if endsPhrase && !pause && !character.isWhitespace {
+                phrases.append(phrase)
+                phrase = ""
+                endsPhrase = false
+            }
+            phrase.append(character)
+            endsPhrase = endsPhrase || pause
+        }
+        if !phrase.isEmpty { phrases.append(phrase) }
+        let pauses = max(0, phrases.count - 1)
+        let pauseLength = min(0.28, estimatedDuration * 0.24 / Double(max(1, pauses)))
+        let sungDuration = estimatedDuration - Double(pauses) * pauseLength
+        let total = Double(max(1, text.count))
+        var start = time
+        return phrases.map { phrase in
+            let duration = sungDuration * Double(phrase.count) / total
+            defer { start += duration + pauseLength }
+            return LyricWord(start: start, duration: duration, text: phrase)
+        }
+    }
 
     func sungCharacters(at time: Double) -> Double {
         var count = 0.0

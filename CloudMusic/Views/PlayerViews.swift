@@ -6,12 +6,10 @@ struct MiniPlayerView: View {
     var accessory = false
     var inline = false
     let tracksGeometry: Bool
-    let progress: CGFloat
     let onPull: (DragGesture.Value) -> Void
     let onPullEnded: (DragGesture.Value) -> Void
     let onPullCancelled: () -> Void
     @Environment(MusicPlayer.self) private var player
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let song = player.song {
@@ -57,7 +55,7 @@ struct MiniPlayerView: View {
             .anchorPreference(key: MiniPlayerFrame.self, value: .bounds) {
                 tracksGeometry ? $0 : nil
             }
-            .modifier(PlayerPhaseOpacity(progress: 1 - progress, start: reduceMotion ? 0 : 0.67, end: 1))
+            .modifier(PlayerContentFade(mini: true))
         }
     }
 
@@ -70,7 +68,6 @@ struct MiniPlayerView: View {
 
 @available(iOS 26.0, *)
 struct AccessoryMiniPlayer: View {
-    let progress: CGFloat
     let onPull: (DragGesture.Value) -> Void
     let onPullEnded: (DragGesture.Value) -> Void
     let onPullCancelled: () -> Void
@@ -80,7 +77,7 @@ struct AccessoryMiniPlayer: View {
     var body: some View {
         if player.song != nil {
             MiniPlayerView(accessory: true, inline: placement == .inline, tracksGeometry: true,
-                           progress: progress, onPull: onPull, onPullEnded: onPullEnded,
+                           onPull: onPull, onPullEnded: onPullEnded,
                            onPullCancelled: onPullCancelled)
         } else {
             HStack(spacing: 10) {
@@ -151,6 +148,7 @@ struct NowPlayingView: View {
     @Environment(MusicLibrary.self) private var library
     @Environment(\.showSongDetails) private var showSongDetails
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(PlayerDrag.self) private var drag
     @AccessibilityFocusState private var collapseFocused: Bool
     @Namespace private var coverTransition
     @State private var panel = Panel.artwork
@@ -174,7 +172,7 @@ struct NowPlayingView: View {
 
             if let song = player.song {
                 VStack(spacing: shortLandscape ? 0 : 7) {
-                    grabber(compact: shortLandscape)
+                    grabber(compact: shortLandscape, isPad: UIDevice.current.userInterfaceIdiom == .pad)
                     if wide && !shortLandscape {
                         let column = min(435, (size.width - 2 * horizontal - gap) * 0.47)
                         HStack(spacing: panel == .artwork ? 0 : gap) {
@@ -225,8 +223,8 @@ struct NowPlayingView: View {
                             }
                             .frame(maxHeight: .infinity)
                             .simultaneousGesture(DragGesture(minimumDistance: 0)
-                                .onChanged { _ in if controlsHidden { revealControls() } }
-                                .onEnded { _ in revealControls() })
+                                .onChanged { _ in if controlsHidden && !drag.isActive { revealControls() } }
+                                .onEnded { _ in if player.isExpanded && !drag.isActive { revealControls() } })
                             if !(controlsHidden && panel == .lyrics) {
                                 playback(song, compact: size.height < 650, artworkInHeader: false, phone: true,
                                          showsHeader: panel == .artwork)
@@ -238,7 +236,7 @@ struct NowPlayingView: View {
                             guard panel == .lyrics, player.isPlaying, !voiceOver, !switchControl,
                                   !UIAccessibility.isAssistiveTouchRunning else { return }
                             try? await Task.sleep(for: .seconds(4))
-                            guard !Task.isCancelled else { return }
+                            guard !Task.isCancelled, !drag.isActive else { return }
                             withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.45)) { controlsHidden = true }
                         }
                         .onChange(of: player.isPlaying) { if !player.isPlaying { revealControls() } }
@@ -268,19 +266,19 @@ struct NowPlayingView: View {
         withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.3)) { controlsHidden = false }
     }
 
-    private func grabber(compact: Bool) -> some View {
-        Button(action: onCollapse) {
-            Capsule()
-                .fill(.white.opacity(0.46))
-                .frame(width: 36, height: 5)
-                .frame(maxWidth: .infinity, minHeight: compact ? 32 : 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.top, compact ? 0 : -14)
-        .accessibilityLabel("收起播放器")
-        .accessibilityFocused($collapseFocused)
-        .modifier(PlayerPullGesture(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
+    private func grabber(compact: Bool, isPad: Bool) -> some View {
+        Capsule()
+            .fill(.white.opacity(0.46))
+            .frame(width: 36, height: 5)
+            .frame(maxWidth: .infinity, minHeight: compact ? 32 : 44)
+            .contentShape(Rectangle())
+            .modifier(PlayerPullGesture(changed: onPull, ended: onPullEnded,
+                                        cancelled: onPullCancelled, tapped: onCollapse))
+            .padding(.top, compact || isPad ? 0 : -14)
+            .accessibilityRepresentation {
+                Button("收起播放器", action: onCollapse)
+                    .accessibilityFocused($collapseFocused)
+            }
     }
 
     private func coverSlot(_ song: Song, inset: CGFloat) -> some View {
@@ -457,7 +455,7 @@ struct NowPlayingView: View {
         ZStack {
             if panel == .lyrics {
                 LyricsView()
-                    .environment(\.playerPull, PlayerPull(changed: onPull, ended: onPullEnded))
+                    .environment(\.playerPull, PlayerPull(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
                     .transition(panelTransition(edge: .leading))
             } else if panel == .queue {
                 QueueView()
@@ -617,6 +615,7 @@ struct LyricsView: View {
     @State private var resumeToken = 0
     @State private var pressedIndex: Int?
     @State private var pullingPlayer = false
+    @GestureState private var trackingDrag = false
     @State private var tracker = ActiveLineTracker()
     @Environment(\.playerPull) private var playerPull
 
@@ -707,12 +706,14 @@ struct LyricsView: View {
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
                 .clipped()
                 .contentShape(Rectangle())
-                .highPriorityGesture(DragGesture(minimumDistance: 0)
+                .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($trackingDrag) { _, tracking, _ in tracking = true }
                     .onChanged { value in
                         let moved = abs(value.translation.height) > 8 || abs(value.translation.width) > 8
                         if dragBase == nil && !moved {
                             if pressedIndex == nil {
-                                pressedIndex = lineIndex(at: value.startLocation.y, tops: tops, offset: offset)
+                                let y = value.startLocation.y - geometry.frame(in: .global).minY
+                                pressedIndex = lineIndex(at: y, tops: tops, offset: offset)
                             }
                             return
                         }
@@ -751,6 +752,18 @@ struct LyricsView: View {
                         manualOffset = min(max(target, lower), anchor)
                         resumeToken += 1
                     })
+                .onChange(of: trackingDrag) { _, tracking in
+                    guard !tracking else { return }
+                    if pullingPlayer {
+                        pullingPlayer = false
+                        playerPull?.cancelled()
+                    }
+                    if dragBase != nil {
+                        dragBase = nil
+                        resumeToken += 1
+                    }
+                    pressedIndex = nil
+                }
                 .mask {
                     VStack(spacing: 0) {
                         LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
@@ -907,9 +920,10 @@ private final class ActiveLineTracker {
 private struct IntroDots: View {
     let duration: Double
     @Environment(MusicPlayer.self) private var player
+    @Environment(PlayerDrag.self) private var drag
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !player.isExpanded || !player.isPlaying)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: drag.isActive || !player.isExpanded || !player.isPlaying)) { context in
             let time = player.playbackTime(at: context.date)
             let progress = min(max(time / max(duration, 0.1), 0), 1) * 3
             let breath = 1 + 0.06 * sin(time * 2.2)
@@ -927,32 +941,28 @@ private struct IntroDots: View {
 
 private struct KaraokeTiming: TextAttribute {
     let index: Int
-    let start: Double
-    let duration: Double
+    let word: LyricWord
 }
 
 private struct KaraokeText: View {
     let line: LyricLine
     let estimatedDuration: Double
     @Environment(MusicPlayer.self) private var player
+    @Environment(PlayerDrag.self) private var drag
 
     var body: some View {
         let text = timedText
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: !player.isExpanded || !player.isPlaying)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: drag.isActive || !player.isExpanded || !player.isPlaying)) { context in
             let time = player.isPlaying ? player.playbackTime(at: context.date) : player.elapsed
             text.textRenderer(KaraokeRenderer(time: time))
         }
     }
 
     private var timedText: Text {
-        if line.words.isEmpty {
-            return Text(verbatim: line.text)
-                .customAttribute(KaraokeTiming(index: 0, start: line.time, duration: estimatedDuration))
-        }
-        return line.words.enumerated().reduce(Text(verbatim: "")) { text, entry in
+        line.karaokeSegments(estimatedDuration: estimatedDuration).enumerated().reduce(Text(verbatim: "")) { text, entry in
             let (index, word) = entry
             return text + Text(verbatim: word.text)
-                .customAttribute(KaraokeTiming(index: index, start: word.start, duration: word.duration))
+                .customAttribute(KaraokeTiming(index: index, word: word))
         }
     }
 }
@@ -980,7 +990,7 @@ private struct KaraokeRenderer: TextRenderer {
                 }
                 let preceding = consumed[timing.index, default: 0]
                 consumed[timing.index] = preceding + run.count
-                let progress = min(max((time - timing.start) / max(timing.duration, 0.01), 0), 1)
+                let progress = timing.word.progress(at: time)
                 let revealed = progress * Double(wordLengths[timing.index, default: run.count]) - Double(preceding)
                 draw(run, revealed: revealed, in: context)
             }
@@ -988,8 +998,11 @@ private struct KaraokeRenderer: TextRenderer {
     }
 
     private func draw(_ run: Text.Layout.Run, revealed: Double, in context: GraphicsContext) {
+        let lift = min(4.5, run.typographicBounds.ascent * 0.13)
         if revealed >= Double(run.count) {
-            context.draw(run)
+            var raised = context
+            raised.translateBy(x: 0, y: -lift)
+            raised.draw(run)
         } else if revealed <= 0 {
             var dim = context
             dim.opacity *= 0.35
@@ -999,10 +1012,24 @@ private struct KaraokeRenderer: TextRenderer {
             let glyph = run[run.startIndex + index].typographicBounds.rect
             let direction: CGFloat = run.layoutDirection == .rightToLeft ? -1 : 1
             let start = direction > 0 ? glyph.minX : glyph.maxX
-            let edge = start + direction * glyph.width * CGFloat(revealed - Double(index))
+            let progress = CGFloat(revealed - Double(index))
             let feather = min(12, max(3, glyph.width * 0.45))
+            let edge = start + direction * (glyph.width * progress
+                + (index == 0 ? -feather / 2 * (1 - progress) : 0)
+                + (index == run.count - 1 ? feather / 2 * progress : 0))
             context.drawLayer { layer in
-                layer.clipToLayer { $0.draw(run) }
+                layer.clipToLayer { glyphs in
+                    let current = run.startIndex + index
+                    if current > run.startIndex {
+                        var sung = glyphs
+                        sung.translateBy(x: 0, y: -lift)
+                        sung.draw(run[run.startIndex..<current])
+                    }
+                    var singing = glyphs
+                    singing.translateBy(x: 0, y: -lift * progress * progress * (3 - 2 * progress))
+                    singing.draw(run[current])
+                    if current + 1 < run.endIndex { glyphs.draw(run[(current + 1)..<run.endIndex]) }
+                }
                 layer.fill(Path(run.typographicBounds.rect.insetBy(dx: -8, dy: -8)), with: .linearGradient(
                     Gradient(colors: [.white, .white.opacity(0.35)]),
                     startPoint: CGPoint(x: edge - direction * feather / 2, y: 0),

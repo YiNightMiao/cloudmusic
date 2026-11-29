@@ -1,5 +1,18 @@
 import SwiftUI
 
+// Only the transition modifiers need the per-sample translation. Keep the tab
+// and player view hierarchies independent of it.
+@Observable
+final class PlayerDrag {
+    var progress: CGFloat? {
+        didSet {
+            let active = progress != nil
+            if active != isActive { isActive = active }
+        }
+    }
+    private(set) var isActive = false
+}
+
 struct MiniPlayerFrame: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
 
@@ -10,7 +23,6 @@ struct MiniPlayerFrame: PreferenceKey {
 
 struct PlayerPresentation: View {
     let song: Song
-    let progress: CGFloat
     let miniFrame: Anchor<CGRect>?
     let onCollapse: () -> Void
     let onPull: (DragGesture.Value) -> Void
@@ -25,13 +37,8 @@ struct PlayerPresentation: View {
             let insets = safe.safeAreaInsets
             GeometryReader { bounds in
                 let full = CGRect(origin: .zero, size: bounds.size)
-                let mini = miniFrame.map { bounds[$0] } ?? (full.width < 700
-                    ? CGRect(x: 20, y: full.height - insets.bottom - 105, width: max(0, full.width - 40), height: 48)
-                    : CGRect(x: 12, y: full.height - insets.bottom - 62, width: max(0, full.width - 24), height: 56))
-                let phase = min(max(progress, 0), 1)
-                let cardY = reduceMotion ? 0 : (1 - progress) * mini.minY
-                let screenRadius: CGFloat = full.width >= 700 ? 18 : 44
-                let radius = reduceMotion ? 0 : 15 + (screenRadius - 15) * min(phase / 0.3, 1)
+                let miniY = miniFrame.map { bounds[$0].minY }
+                    ?? full.height - insets.bottom - (full.width < 700 ? 105 : 62)
                 ZStack {
                     backdrop
                         .frame(width: full.width, height: full.height)
@@ -40,14 +47,10 @@ struct PlayerPresentation: View {
                     NowPlayingView(onCollapse: onCollapse, onPull: onPull,
                                    onPullEnded: onPullEnded, onPullCancelled: onPullCancelled)
                         .padding(insets)
-                        .modifier(PlayerPhaseOpacity(progress: progress, start: reduceMotion ? 0 : 0.06,
-                                                     end: reduceMotion ? 1 : 0.42))
+                        .modifier(PlayerContentFade())
                 }
                 .frame(width: full.width, height: full.height)
-                .clipShape(.rect(cornerRadius: radius, style: .continuous))
-                .shadow(color: .black.opacity(reduceMotion ? 0 : 0.28 * phase), radius: 18, y: -2)
-                .modifier(PlayerPhaseOpacity(progress: progress, start: 0, end: reduceMotion ? 1 : 0.1))
-                .offset(y: cardY)
+                .modifier(PlayerCardMotion(miniY: miniY, screenRadius: full.width >= 700 ? 18 : 44))
             }
             .ignoresSafeArea()
         }
@@ -69,6 +72,65 @@ struct PlayerPresentation: View {
         }
         .clipped()
         .animation(.easeInOut(duration: reduceMotion ? 0.14 : 0.46), value: song.id)
+    }
+}
+
+private struct PlayerCardMotion: ViewModifier {
+    let miniY: CGFloat
+    let screenRadius: CGFloat
+    @Environment(PlayerDrag.self) private var drag
+    @Environment(MusicPlayer.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let phase = drag.progress ?? (player.isExpanded ? 1.0 : 0.0)
+        let radius = reduceMotion ? 0 : 15 + (screenRadius - 15) * min(phase / 0.3, 1)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .clipShape(shape)
+            .background {
+                // Use the card's shape for the shadow instead of sampling its live text and effects.
+                if !reduceMotion { shape.fill(.black.opacity(0.28 * phase)).shadow(radius: 18, y: -2) }
+            }
+            .modifier(PlayerPhaseOpacity(progress: phase, start: 0, end: reduceMotion ? 1 : 0.1))
+            .offset(y: reduceMotion ? 0 : (1 - phase) * miniY)
+    }
+}
+
+struct PlayerUnderlayMotion: ViewModifier {
+    @Environment(PlayerDrag.self) private var drag
+    @Environment(MusicPlayer.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let phase = reduceMotion ? 0 : (drag.progress ?? (player.isExpanded ? 1.0 : 0.0))
+        content
+            .overlay {
+                Color.black.opacity(0.32 * phase)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+            .mask {
+                RoundedRectangle(cornerRadius: 40 * min(phase * 4, 1), style: .continuous)
+                    .ignoresSafeArea()
+            }
+            .scaleEffect(1 - 0.065 * phase)
+    }
+}
+
+struct PlayerContentFade: ViewModifier {
+    var mini = false
+    @Environment(PlayerDrag.self) private var drag
+    @Environment(MusicPlayer.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let phase = drag.progress ?? (player.isExpanded ? 1.0 : 0.0)
+        content.modifier(PlayerPhaseOpacity(
+            progress: mini ? 1 - phase : phase,
+            start: mini ? (reduceMotion ? 0 : 0.67) : (reduceMotion ? 0 : 0.06),
+            end: mini || reduceMotion ? 1 : 0.42
+        ))
     }
 }
 
@@ -95,7 +157,7 @@ private struct PlayerBackdrop: View {
     }
 }
 
-struct PlayerPhaseOpacity: AnimatableModifier {
+private struct PlayerPhaseOpacity: AnimatableModifier {
     var progress: CGFloat
     let start: CGFloat
     let end: CGFloat
@@ -110,34 +172,10 @@ struct PlayerPhaseOpacity: AnimatableModifier {
     }
 }
 
-private struct PlayerSurfaceMask: Shape {
-    let source: CGRect
-    let target: CGRect
-    var progress: CGFloat
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let phase = min(max(progress, 0), 1)
-        let radius = (1 - phase) * 15 + sin(phase * .pi) * 23
-        return Path(roundedRect: source.moving(to: target, progress: phase), cornerRadius: radius)
-    }
-}
-
-private extension CGRect {
-    func moving(to target: CGRect, progress: CGFloat) -> CGRect {
-        CGRect(x: minX + (target.minX - minX) * progress,
-               y: minY + (target.minY - minY) * progress,
-               width: max(0, width + (target.width - width) * progress),
-               height: max(0, height + (target.height - height) * progress))
-    }
-}
-
 struct PlayerPull {
     let changed: (DragGesture.Value) -> Void
     let ended: (DragGesture.Value) -> Void
+    let cancelled: () -> Void
 }
 
 extension EnvironmentValues {
@@ -148,14 +186,21 @@ struct PlayerPullGesture: ViewModifier {
     let changed: (DragGesture.Value) -> Void
     let ended: (DragGesture.Value) -> Void
     let cancelled: () -> Void
+    var tapped: (() -> Void)? = nil
     @GestureState private var tracking = false
 
     func body(content: Content) -> some View {
-        content
-            .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-                .updating($tracking) { _, tracking, _ in tracking = true }
-                .onChanged(changed)
-                .onEnded(ended))
+        let pull = DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($tracking) { _, tracking, _ in tracking = true }
+            .onChanged(changed)
+            .onEnded(ended)
+        Group {
+            if let tapped {
+                content.gesture(pull.exclusively(before: TapGesture().onEnded { tapped() }))
+            } else {
+                content.simultaneousGesture(pull)
+            }
+        }
             .onChange(of: tracking) { _, tracking in
                 if !tracking { cancelled() }
             }

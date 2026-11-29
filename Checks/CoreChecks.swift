@@ -41,6 +41,21 @@ struct CoreChecks {
         precondition(composed[0].sungCharacters(at: 1.25) == 1 && composed[0].sungCharacters(at: 3) == 4)
         print("PASS word-timed lyrics, translation matching and sung progress")
 
+        let withRest = LyricLine(time: 2, text: "等你", words: [
+            LyricWord(start: 2, duration: 0.5, text: "等"),
+            LyricWord(start: 3.5, duration: 1.5, text: "你")
+        ])
+        let timed = withRest.karaokeSegments(estimatedDuration: 5)
+        precondition(timed == withRest.words)
+        precondition(timed[0].progress(at: 3) == 1 && timed[1].progress(at: 3) == 0)
+        precondition(timed[1].progress(at: 4.25) == 0.5)
+        let untimed = LyricLine(time: 2, text: "等一等， 再出发")
+        let estimated = untimed.karaokeSegments(estimatedDuration: 4)
+        precondition(estimated.count == 2 && estimated.map(\.text).joined() == untimed.text)
+        precondition(estimated[0].start + estimated[0].duration < estimated[1].start)
+        precondition(abs(estimated[1].start + estimated[1].duration - 6) < 0.001)
+        print("PASS held lyric notes, timed rests and estimated phrase breaks")
+
         let seekLines = [LyricLine(time: 0, text: "First"), LyricLine(time: 1.234, text: "Second")]
         let seekTarget = CMTime(seconds: seekLines[1].time, preferredTimescale: 1_000)
         precondition(seekTarget.seconds == seekLines[1].time)
