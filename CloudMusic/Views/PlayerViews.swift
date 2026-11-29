@@ -213,6 +213,7 @@ struct NowPlayingView: View {
                             if panel != .artwork {
                                 songHeader(song, artworkInHeader: true, phone: true)
                                     .padding(.horizontal, 12)
+                                    .padding(.top, -4)
                                     .buttonStyle(PlayerPressStyle())
                                     .transition(.opacity)
                             }
@@ -278,6 +279,7 @@ struct NowPlayingView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(.top, compact ? 0 : -14)
         .accessibilityLabel("收起播放器")
         .accessibilityFocused($collapseFocused)
         .modifier(PlayerPullGesture(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
@@ -314,8 +316,8 @@ struct NowPlayingView: View {
             Button {
                 showSongDetails(SongDetails(song: song) { player.togglePlayback() })
             } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(song.name).font(phone ? (artworkInHeader ? .title3.bold() : .title2.bold()) : .title3.bold()).lineLimit(1)
+                VStack(alignment: .leading, spacing: phone && artworkInHeader ? 1 : 3) {
+                    Text(song.name).font(phone ? (artworkInHeader ? .system(size: 18, weight: .bold) : .title2.bold()) : .title3.bold()).lineLimit(1)
                     Text(player.isPreview ? "播放器预览" : song.artistName)
                         .font(phone && artworkInHeader ? .body : .subheadline).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
                 }
@@ -348,11 +350,12 @@ struct NowPlayingView: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.body.weight(.bold))
-                        .frame(width: 30, height: 30)
+                        .frame(width: 32, height: 32)
                         .background(.white.opacity(0.16), in: Circle())
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
+                .padding(.trailing, -6)
                 .accessibilityLabel("更多")
             } else {
                 Button { Task { await library.toggleLike(song) } } label: {
