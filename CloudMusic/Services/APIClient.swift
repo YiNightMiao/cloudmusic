@@ -108,6 +108,48 @@ struct APIClient: Sendable {
         }
     }
 
+    @MainActor
+    func waitForQRConfirmation(
+        key: String,
+        waitUntilActive: () async throws -> Void,
+        onProgress: (QRLoginProgress) -> Void
+    ) async throws -> String? {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(180))
+        while true {
+            try await waitUntilActive()
+            try Task.checkCancellation()
+            do {
+                let check: QRCheckResponse = try await request("login/qr/check", parameters: [
+                    "key": key, "noCookie": "true"
+                ])
+                switch check.code {
+                case 800: return nil
+                case 801: onProgress(.waitingForScan)
+                case 802: onProgress(.waitingForApproval)
+                case 803:
+                    guard let cookie = check.cookie, !cookie.isEmpty else {
+                        throw MusicError.message("未收到登录凭证，请刷新二维码。")
+                    }
+                    return cookie
+                default: throw MusicError.message(check.message ?? "扫码登录暂时不可用，请稍后再试。")
+                }
+            } catch {
+                try Task.checkCancellation()
+                guard clock.now < deadline, Self.shouldRetryQRCheck(error) else { throw error }
+                onProgress(.reconnecting)
+            }
+            if clock.now >= deadline { return nil }
+            try await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    private static func shouldRetryQRCheck(_ error: Error) -> Bool {
+        if case NCMError.networkError = error { return true }
+        guard let urlError = error as? URLError else { return false }
+        return [.networkConnectionLost, .notConnectedToInternet, .timedOut].contains(urlError.code)
+    }
+
     func songs(playlistID: Int) async throws -> [Song] {
         var songs: [Song] = []
         let pageSize = 500
@@ -260,3 +302,6 @@ struct QRCreateResponse: Decodable {
     struct QR: Decodable { let qrurl: String }
 }
 struct QRCheckResponse: Decodable { let code: Int; let message: String?; let cookie: String? }
+enum QRLoginProgress {
+    case waitingForScan, waitingForApproval, reconnecting
+}
