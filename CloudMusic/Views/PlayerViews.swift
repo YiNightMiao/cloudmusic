@@ -737,7 +737,6 @@ struct LyricsView: View {
                 guard !Task.isCancelled, dragBase == nil else { return }
                 resume()
             }
-            .onChange(of: showsTranslation) { heights = [:] }
             .id(player.song?.id)
         }
     }
