@@ -87,9 +87,9 @@ struct RootView: View {
             .background(Color.black.ignoresSafeArea())
             .allowsHitTesting(!player.isExpanded)
             .accessibilityHidden(player.isExpanded)
-            .overlayPreferenceValue(MiniPlayerFrames.self) { frames in
+            .overlayPreferenceValue(MiniPlayerFrame.self) { frame in
                 if let song = player.song {
-                    PlayerPresentation(song: song, progress: playerProgress, frames: frames,
+                    PlayerPresentation(song: song, progress: playerProgress, miniFrame: frame,
                                        onCollapse: { settle(expanded: false) },
                                        onPull: { updatePull($0, opening: false, height: height) },
                                        onPullEnded: { endPull($0, opening: false, height: height) },

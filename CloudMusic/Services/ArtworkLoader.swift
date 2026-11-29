@@ -1,4 +1,5 @@
 import Foundation
+import CoreImage
 import ImageIO
 import UIKit
 
@@ -21,6 +22,35 @@ actor ArtworkLoader {
     }
 
     private var requests: [Key: Task<UIImage?, Never>] = [:]
+    private let backdrops: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+    private lazy var imageContext = CIContext(options: [.cacheIntermediates: false])
+
+    func playerBackdrop(url: URL?, asset: String?) async -> UIImage? {
+        let key: NSString
+        if let asset { key = "asset:\(asset)" as NSString }
+        else if let url { key = url.absoluteString as NSString }
+        else { return nil }
+        if let cached = backdrops.object(forKey: key) { return cached }
+
+        let image: UIImage?
+        if let asset { image = UIImage(named: asset) }
+        else if let url { image = await self.image(for: url, pixelSize: 512) }
+        else { return nil }
+        if let cached = backdrops.object(forKey: key) { return cached }
+        guard let bitmap = image?.cgImage, !Task.isCancelled else { return nil }
+        let source = CIImage(cgImage: bitmap)
+        let scale = 64 / max(source.extent.width, source.extent.height)
+        let thumbnail = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let blurred = thumbnail.clampedToExtent().applyingGaussianBlur(sigma: 8)
+        guard let rendered = imageContext.createCGImage(blurred, from: thumbnail.extent.integral) else { return nil }
+        let result = UIImage(cgImage: rendered)
+        backdrops.setObject(result, forKey: key)
+        return result
+    }
 
     func image(for url: URL, pixelSize: Int) async -> UIImage? {
         let key = Key(url: url, pixelSize: pixelSize)

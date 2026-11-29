@@ -54,8 +54,8 @@ struct MiniPlayerView: View {
             .foregroundStyle(.primary)
             .padding(.leading, accessory ? 10 : 7).padding(.trailing, 6).padding(.vertical, accessory ? 0 : 4)
             .modifier(MiniPlayerBackground(enabled: !accessory))
-            .transformAnchorPreference(key: MiniPlayerFrames.self, value: .bounds) { frames, anchor in
-                if tracksGeometry { frames.surface = anchor }
+            .anchorPreference(key: MiniPlayerFrame.self, value: .bounds) {
+                tracksGeometry ? $0 : nil
             }
             .modifier(PlayerPhaseOpacity(progress: 1 - progress, start: reduceMotion ? 0 : 0.67, end: 1))
         }
@@ -65,9 +65,6 @@ struct MiniPlayerView: View {
     private func cover(_ song: Song) -> some View {
         Artwork(url: song.artworkURL, asset: song.previewArtwork, radius: 6)
             .frame(width: inline ? 26 : 34, height: inline ? 26 : 34)
-            .anchorPreference(key: MiniPlayerFrames.self, value: .bounds) {
-                tracksGeometry ? MiniPlayerFrames(artwork: $0) : MiniPlayerFrames()
-            }
     }
 }
 
@@ -155,6 +152,7 @@ struct NowPlayingView: View {
     @Environment(\.showSongDetails) private var showSongDetails
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var collapseFocused: Bool
+    @Namespace private var coverTransition
     @State private var panel = Panel.artwork
     @State private var controlsHidden = false
     @AppStorage("showsLyricTranslation") private var showsTranslation = true
@@ -288,8 +286,12 @@ struct NowPlayingView: View {
     private func coverSlot(_ song: Song, inset: CGFloat) -> some View {
         GeometryReader { space in
             let side = max(0, min(space.size.width, space.size.height - 2 * inset))
-            artworkSlot(song, radius: 19)
+            let playing = player.isPlaying || player.isPreview || reduceMotion
+            let sideAtRest = side * (playing ? 1 : 0.8)
+            artworkSlot(song, radius: 19, size: sideAtRest)
+                .shadow(color: .black.opacity(0.28), radius: 16, y: 9)
                 .frame(width: side, height: side)
+                .animation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.16), value: playing)
                 .position(x: space.size.width / 2, y: space.size.height / 2)
         }
         .contentShape(Rectangle())
@@ -298,19 +300,21 @@ struct NowPlayingView: View {
     }
 
     @ViewBuilder
-    private func artworkSlot(_ song: Song, radius: CGFloat) -> some View {
+    private func artworkSlot(_ song: Song, radius: CGFloat, size: CGFloat) -> some View {
         if reduceMotion {
             Artwork(url: song.artworkURL, asset: song.previewArtwork, radius: radius)
+                .frame(width: size, height: size)
         } else {
-            Color.clear.anchorPreference(key: ExpandedArtworkFrame.self, value: .bounds) { $0 }
+            Artwork(url: song.artworkURL, asset: song.previewArtwork, radius: radius)
+                .matchedGeometryEffect(id: song.id, in: coverTransition)
+                .frame(width: size, height: size)
         }
     }
 
     private func songHeader(_ song: Song, artworkInHeader: Bool, phone: Bool) -> some View {
         HStack(spacing: phone ? 13 : 10) {
             if artworkInHeader {
-                artworkSlot(song, radius: 8)
-                    .frame(width: phone ? 68 : 43, height: phone ? 68 : 43)
+                artworkSlot(song, radius: 8, size: phone ? 68 : 43)
                     .transition(.opacity)
             }
             Button {
@@ -653,9 +657,13 @@ struct LyricsView: View {
                 let fontSize: CGFloat = geometry.size.width < 500 ? 33 : 36
 
                 VStack(alignment: .leading, spacing: spacing) {
-                    ForEach(Array(player.lyrics.enumerated()), id: \.element.id) { index, line in
+                    ForEach(player.lyrics.indices, id: \.self) { index in
+                        let line = player.lyrics[index]
                         let distance = index - (active ?? -1)
                         let pressed = pressedIndex == index
+                        let rowTop = tops[index] + offset
+                        let rowBottom = rowTop + (heights[index] ?? 56)
+                        let visible = rowBottom >= -geometry.size.height && rowTop <= 2 * geometry.size.height
                         lyricLine(line, isActive: distance == 0, pressed: pressed, fontSize: fontSize,
                                   duration: lineDuration(index))
                             .padding(.horizontal, 12)
@@ -672,9 +680,10 @@ struct LyricsView: View {
                             .accessibilityAction { jump(to: line.time) }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[index] = $0 }
                         .animation(!pressed && abs(distance) <= 10 ? appearance(distance) : nil) { row in
-                            row.blur(radius: pressed ? 0 : blur(distance))
+                            row.blur(radius: pressed || !visible ? 0 : blur(distance))
                                 .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.97, anchor: .leading)
                         }
+                        .opacity(visible ? 1 : 0)
                         .accessibilityAddTraits(distance == 0 ? .isSelected : [])
                         // Each row lags the one above it, so rows spread apart and never overlap while scrolling up.
                         .geometryGroup()
@@ -684,18 +693,17 @@ struct LyricsView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .overlay(alignment: .topLeading) {
-                    if firstTime >= 2 {
+                    if intro {
                         IntroDots(duration: firstTime)
                             .padding(.horizontal, 12)
                             .frame(height: 46)
                             .offset(y: offset - 46)
-                            .opacity(intro ? 1 : 0)
-                            .scaleEffect(intro ? 1 : 0.6, anchor: .leading)
-                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: intro)
+                            .transition(.opacity)
                             .animation(measured ? scrollAnimation(sequential ? 0 : -1, pace: pace) : nil, value: offset)
                             .accessibilityHidden(true)
                     }
                 }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: intro)
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
                 .clipped()
                 .contentShape(Rectangle())
@@ -785,17 +793,8 @@ struct LyricsView: View {
                            duration: Double) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Group {
-                if isActive && !reduceMotion {
-                    TimelineView(.animation(minimumInterval: 1 / 60, paused: !player.isPlaying)) { context in
-                        let time = player.playbackTime(at: context.date)
-                        let total = Double(line.text.count)
-                        // Lines without word timing sweep evenly over the time the line is sung.
-                        let sung = line.words.isEmpty
-                            ? min(max((time - line.time) / duration, 0), 1) * (total + 1)
-                            : line.sungCharacters(at: time)
-                        Text(line.text)
-                            .textRenderer(KaraokeRenderer(sung: sung, total: total))
-                    }
+                if isActive && !pressed && !reduceMotion {
+                    KaraokeText(line: line, estimatedDuration: duration)
                 } else {
                     Text(line.text)
                 }
@@ -910,7 +909,7 @@ private struct IntroDots: View {
     @Environment(MusicPlayer.self) private var player
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !player.isPlaying)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !player.isExpanded || !player.isPlaying)) { context in
             let time = player.playbackTime(at: context.date)
             let progress = min(max(time / max(duration, 0.1), 0), 1) * 3
             let breath = 1 + 0.06 * sin(time * 2.2)
@@ -926,19 +925,90 @@ private struct IntroDots: View {
     }
 }
 
+private struct KaraokeTiming: TextAttribute {
+    let index: Int
+    let start: Double
+    let duration: Double
+}
+
+private struct KaraokeText: View {
+    let line: LyricLine
+    let estimatedDuration: Double
+    @Environment(MusicPlayer.self) private var player
+
+    var body: some View {
+        let text = timedText
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !player.isExpanded || !player.isPlaying)) { context in
+            let time = player.isPlaying ? player.playbackTime(at: context.date) : player.elapsed
+            text.textRenderer(KaraokeRenderer(time: time))
+        }
+    }
+
+    private var timedText: Text {
+        if line.words.isEmpty {
+            return Text(verbatim: line.text)
+                .customAttribute(KaraokeTiming(index: 0, start: line.time, duration: estimatedDuration))
+        }
+        return line.words.enumerated().reduce(Text(verbatim: "")) { text, entry in
+            let (index, word) = entry
+            return text + Text(verbatim: word.text)
+                .customAttribute(KaraokeTiming(index: index, start: word.start, duration: word.duration))
+        }
+    }
+}
+
 private struct KaraokeRenderer: TextRenderer {
-    let sung: Double
-    let total: Double
+    let time: Double
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-        let slices = layout.flatMap { line in line.flatMap { run in Array(run) } }
-        let lit = total > 0 ? sung / total * Double(slices.count) : 0
-        for (index, slice) in slices.enumerated() {
-            let level = min(max(lit - Double(index), 0), 1)
-            var glyph = context
-            glyph.opacity = 0.34 + 0.66 * level
-            glyph.translateBy(x: 0, y: -1.5 * level)
-            glyph.draw(slice)
+        // A timed word can wrap across visual lines or split into multiple font runs.
+        var wordLengths: [Int: Int] = [:]
+        for line in layout {
+            for run in line {
+                if let timing = run[KaraokeTiming.self] {
+                    wordLengths[timing.index, default: 0] += run.count
+                }
+            }
+        }
+
+        var consumed: [Int: Int] = [:]
+        for line in layout {
+            for run in line {
+                guard let timing = run[KaraokeTiming.self], run.count > 0 else {
+                    context.draw(run)
+                    continue
+                }
+                let preceding = consumed[timing.index, default: 0]
+                consumed[timing.index] = preceding + run.count
+                let progress = min(max((time - timing.start) / max(timing.duration, 0.01), 0), 1)
+                let revealed = progress * Double(wordLengths[timing.index, default: run.count]) - Double(preceding)
+                draw(run, revealed: revealed, in: context)
+            }
+        }
+    }
+
+    private func draw(_ run: Text.Layout.Run, revealed: Double, in context: GraphicsContext) {
+        if revealed >= Double(run.count) {
+            context.draw(run)
+        } else if revealed <= 0 {
+            var dim = context
+            dim.opacity *= 0.35
+            dim.draw(run)
+        } else {
+            let index = Int(revealed)
+            let glyph = run[run.startIndex + index].typographicBounds.rect
+            let direction: CGFloat = run.layoutDirection == .rightToLeft ? -1 : 1
+            let start = direction > 0 ? glyph.minX : glyph.maxX
+            let edge = start + direction * glyph.width * CGFloat(revealed - Double(index))
+            let feather = min(12, max(3, glyph.width * 0.45))
+            context.drawLayer { layer in
+                layer.clipToLayer { $0.draw(run) }
+                layer.fill(Path(run.typographicBounds.rect.insetBy(dx: -8, dy: -8)), with: .linearGradient(
+                    Gradient(colors: [.white, .white.opacity(0.35)]),
+                    startPoint: CGPoint(x: edge - direction * feather / 2, y: 0),
+                    endPoint: CGPoint(x: edge + direction * feather / 2, y: 0)
+                ))
+            }
         }
     }
 }
