@@ -15,12 +15,12 @@ struct MiniPlayerView: View {
         if let song = player.song {
             HStack(spacing: 9) {
                 Button { player.isExpanded = true } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         cover(song)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(song.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(song.name).font(.footnote.weight(.semibold)).lineLimit(1)
                             Text(player.error ?? (player.isPreview ? "播放器预览" : song.artistName))
-                                .font(.caption).foregroundStyle(player.error == nil ? .secondary : Theme.accent)
+                                .font(.caption2).foregroundStyle(player.error == nil ? .secondary : Theme.accent)
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 0)
@@ -33,21 +33,20 @@ struct MiniPlayerView: View {
                 .modifier(PlayerPullGesture(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
                 Button { player.togglePlayback() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.title3).frame(width: 44, height: 44)
+                        .font(.system(size: 19, weight: .semibold)).frame(width: 40, height: 40)
                         .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer)))
                 }
                 .disabled(player.isPreview)
                 .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
                 Button { player.next() } label: {
-                    Image(systemName: "forward.fill").font(.title3).frame(width: 44, height: 44)
+                    Image(systemName: "forward.fill").font(.system(size: 19, weight: .semibold)).frame(width: 40, height: 40)
                 }
                 .accessibilityLabel("下一首")
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .padding(.leading, 8).padding(.trailing, 4).padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15))
-            .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(.primary.opacity(0.07)) }
+            .padding(.leading, 7).padding(.trailing, 6).padding(.vertical, 4)
+            .modifier(MiniPlayerBackground())
             .transformAnchorPreference(key: MiniPlayerFrames.self, value: .bounds) { frames, anchor in
                 if tracksGeometry { frames.surface = anchor }
             }
@@ -57,11 +56,23 @@ struct MiniPlayerView: View {
 
     @ViewBuilder
     private func cover(_ song: Song) -> some View {
-        Artwork(url: song.artworkURL, asset: song.previewArtwork, radius: 7)
-            .frame(width: 44, height: 44)
+        Artwork(url: song.artworkURL, asset: song.previewArtwork, radius: 6)
+            .frame(width: 34, height: 34)
             .anchorPreference(key: MiniPlayerFrames.self, value: .bounds) {
                 tracksGeometry ? MiniPlayerFrames(artwork: $0) : MiniPlayerFrames()
             }
+    }
+}
+
+private struct MiniPlayerBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content
+                .background(.regularMaterial, in: Capsule())
+                .overlay { Capsule().strokeBorder(.primary.opacity(0.07)) }
+        }
     }
 }
 

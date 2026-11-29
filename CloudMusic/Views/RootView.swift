@@ -139,7 +139,7 @@ struct RootView: View {
                                onPull: { updatePull($0, opening: true, height: height) },
                                onPullEnded: { endPull($0, opening: true, height: height) },
                                onPullCancelled: cancelPull)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, sizeClass == .compact ? 20 : 12)
             }
         }
     }

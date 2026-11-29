@@ -158,6 +158,7 @@ struct DiscoverView: View {
 
 struct LibraryView: View {
     @Environment(MusicLibrary.self) private var library
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         Group {
@@ -176,10 +177,18 @@ struct LibraryView: View {
                         } else {
                             let saved = library.userPlaylists.filter { $0.isCollected(by: profile.userId) }
                             let created = library.userPlaylists.filter { !$0.isCollected(by: profile.userId) }
-                            playlistSection("创建的歌单", playlists: created)
-                            playlistSection("收藏的歌单", playlists: saved)
+                            if sizeClass == .compact {
+                                VStack(spacing: 0) {
+                                    libraryRow("创建的歌单", icon: "music.note.list", playlists: created)
+                                    libraryRow("收藏的歌单", icon: "star.square.on.square", playlists: saved)
+                                }
+                                playlistSection("最近添加", playlists: Array(library.userPlaylists.prefix(12)))
+                            } else {
+                                playlistSection("创建的歌单", playlists: created)
+                                playlistSection("收藏的歌单", playlists: saved)
+                            }
                         }
-                    }.padding(24)
+                    }.padding(sizeClass == .compact ? 20 : 24)
                 }
                 .refreshable { await library.refreshPersonalLibrary() }
             } else {
@@ -195,16 +204,46 @@ struct LibraryView: View {
         .navigationTitle("资料库")
     }
 
+    private func libraryRow(_ title: String, icon: String, playlists: [Playlist]) -> some View {
+        NavigationLink {
+            ScrollView {
+                playlistGrid(playlists).padding(20)
+            }
+            .navigationTitle(title)
+        } label: {
+            HStack(spacing: 16) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 32)
+                    .accessibilityHidden(true)
+                Text(title).font(.title3)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) { Divider().padding(.leading, 48) }
+    }
+
     @ViewBuilder
     private func playlistSection(_ title: String, playlists: [Playlist]) -> some View {
         if !playlists.isEmpty {
             SectionHeading(title: title)
+            playlistGrid(playlists)
+        }
+    }
+
+    private func playlistGrid(_ playlists: [Playlist]) -> some View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 145, maximum: 240), spacing: 20)], spacing: 26) {
                 ForEach(playlists) { playlist in
                     PlaylistLink(playlist: playlist) { PlaylistCard(playlist: playlist) }
                 }
             }
-        }
     }
 }
 
