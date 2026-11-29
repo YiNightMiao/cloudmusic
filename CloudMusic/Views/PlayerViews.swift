@@ -642,7 +642,10 @@ struct LyricsView: View {
                 let pace = linePace(active)
                 let sequential = tracker.advance(to: active)
                 let offset = manualOffset ?? follow
-                let lower = anchor - (tops.last ?? 0)
+                let lastTop = tops.last ?? 0
+                let contentBottom = lastTop + (heights[player.lyrics.count - 1] ?? 56)
+                // Short viewports must still be able to reveal the whole of a tall final row.
+                let lower = min(anchor - lastTop, geometry.size.height - contentBottom - 24)
                 let measured = heights.count == player.lyrics.count
                 let fontSize: CGFloat = geometry.size.width < 500 ? 33 : 36
 
