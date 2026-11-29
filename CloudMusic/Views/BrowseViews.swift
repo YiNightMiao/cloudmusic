@@ -38,6 +38,7 @@ struct ListenView: View {
         }
         .navigationTitle("主页")
         .toolbar(sizeClass == .compact ? .hidden : .automatic, for: .navigationBar)
+        .statusBarScrim(sizeClass == .compact)
         .refreshable { await library.refresh() }
     }
 
@@ -131,6 +132,7 @@ struct DiscoverView: View {
         }
         .navigationTitle("发现")
         .toolbar(sizeClass == .compact ? .hidden : .automatic, for: .navigationBar)
+        .statusBarScrim(sizeClass == .compact)
         .refreshable { await library.refresh() }
     }
 }
@@ -191,6 +193,7 @@ struct LibraryView: View {
         .navigationDestination(for: LibraryCategory.self) { categoryView($0) }
         .navigationTitle("资料库")
         .toolbar(sizeClass == .compact && library.profile != nil ? .hidden : .automatic, for: .navigationBar)
+        .statusBarScrim(sizeClass == .compact && library.profile != nil)
     }
 
     private func categoryView(_ category: LibraryCategory) -> some View {

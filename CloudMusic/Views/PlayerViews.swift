@@ -34,7 +34,8 @@ struct MiniPlayerView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("展开播放器")
                 .accessibilityValue("\(song.name)，\(song.artistName)")
-                .modifier(PlayerPullGesture(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
+                .modifier(MiniPullGesture(enabled: !accessory, changed: onPull, ended: onPullEnded,
+                                          cancelled: onPullCancelled))
                 Button { player.togglePlayback() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 19, weight: .semibold)).frame(width: 40, height: 40)
@@ -100,6 +101,21 @@ struct AccessoryMiniPlayer: View {
             }
             .padding(.leading, 10).padding(.trailing, 6)
             .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+private struct MiniPullGesture: ViewModifier {
+    let enabled: Bool
+    let changed: (DragGesture.Value) -> Void
+    let ended: (DragGesture.Value) -> Void
+    let cancelled: () -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.modifier(PlayerPullGesture(changed: changed, ended: ended, cancelled: cancelled))
+        } else {
+            content
         }
     }
 }
@@ -580,6 +596,7 @@ struct LyricsView: View {
     @State private var resumeToken = 0
     @State private var pressedIndex: Int?
     @State private var pullingPlayer = false
+    @State private var tracker = ActiveLineTracker()
     @Environment(\.playerPull) private var playerPull
 
     private let spacing: CGFloat = 2
@@ -608,6 +625,7 @@ struct LyricsView: View {
                 let intro = active == nil && firstTime >= 2
                 let follow = anchor - activeTop + (intro ? 46 : 0)
                 let pace = linePace(active)
+                let sequential = tracker.advance(to: active)
                 let offset = manualOffset ?? follow
                 let lower = anchor - (tops.last ?? 0)
                 let measured = heights.count == player.lyrics.count
@@ -640,7 +658,7 @@ struct LyricsView: View {
                         // Each row lags the one above it, so rows spread apart and never overlap while scrolling up.
                         .geometryGroup()
                         .offset(y: offset)
-                        .animation(measured ? scrollAnimation(distance, pace: pace) : nil, value: offset)
+                        .animation(measured ? scrollAnimation(sequential ? distance : -1, pace: pace) : nil, value: offset)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -653,7 +671,7 @@ struct LyricsView: View {
                             .opacity(intro ? 1 : 0)
                             .scaleEffect(intro ? 1 : 0.6, anchor: .leading)
                             .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: intro)
-                            .animation(measured ? scrollAnimation(0, pace: pace) : nil, value: offset)
+                            .animation(measured ? scrollAnimation(sequential ? 0 : -1, pace: pace) : nil, value: offset)
                             .accessibilityHidden(true)
                     }
                 }
@@ -848,6 +866,20 @@ struct LyricsView: View {
             try? await Task.sleep(for: .seconds(1))
             if manualOffset == nil { gliding = false }
         }
+    }
+}
+
+// Rows only stagger when playback advances to the next line; seeks move every row together.
+private final class ActiveLineTracker {
+    private var last: Int?
+    private var sequential = true
+
+    func advance(to active: Int?) -> Bool {
+        if active != last {
+            sequential = (active ?? -1) == (last ?? -1) + 1
+            last = active
+        }
+        return sequential
     }
 }
 
