@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ListenView: View {
     @Environment(MusicLibrary.self) private var library
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         ScrollView {
@@ -23,10 +24,12 @@ struct ListenView: View {
                 if library.isLoading && library.homePlaylists.isEmpty {
                     MusicLoadingIndicator(title: "正在载入").frame(maxWidth: .infinity).padding(60)
                 }
-                if let first = library.homePlaylists.first {
+                if sizeClass == .compact, !library.homePlaylists.isEmpty {
+                    compactShelves
+                } else if let first = library.homePlaylists.first {
                     PlaylistLink(playlist: first) { hero(first) }
                 }
-                if !library.homePlaylists.isEmpty {
+                if sizeClass != .compact, !library.homePlaylists.isEmpty {
                     SectionHeading(title: library.isPreview ? "预览歌单" : "为你精选")
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 145, maximum: 235), spacing: 18)], alignment: .leading, spacing: 25) {
                         ForEach(library.homePlaylists.dropFirst().prefix(12)) { playlist in
@@ -37,12 +40,72 @@ struct ListenView: View {
                     ContentUnavailableView("暂时没有推荐", systemImage: "music.note", description: Text("稍后下拉刷新，发现更多音乐。"))
                 }
             }
-            .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 30)
+            .padding(.horizontal, sizeClass == .compact ? 0 : 24).padding(.top, 6).padding(.bottom, 30)
             .frame(maxWidth: 1400)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle("现在就听")
+        .navigationTitle("主页")
         .refreshable { await library.refresh() }
+    }
+
+    private var compactShelves: some View {
+        let picks = Array(library.homePlaylists.prefix(6))
+        let more = Array(library.homePlaylists.dropFirst(6).prefix(12))
+        return VStack(alignment: .leading, spacing: 28) {
+            shelf(library.isPreview ? "预览歌单" : "为你精选") {
+                ForEach(picks) { playlist in
+                    PlaylistLink(playlist: playlist) { pickCard(playlist) }
+                }
+            }
+            if !more.isEmpty {
+                shelf("更多推荐") {
+                    ForEach(more) { playlist in
+                        PlaylistLink(playlist: playlist) {
+                            PlaylistCard(playlist: playlist).frame(width: 160)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func shelf<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 4) {
+                Text(title).font(.title2.bold())
+                Image(systemName: "chevron.right").font(.headline.bold()).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 20)
+            .accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 12) { content() }
+                    .scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func pickCard(_ playlist: Playlist) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(spacing: 0) {
+            Artwork(url: playlist.artworkURL, asset: playlist.previewArtwork, radius: 0)
+                .frame(width: 270, height: 270)
+                .clipped()
+            VStack(spacing: 4) {
+                Text(playlist.name).font(.headline).lineLimit(2).multilineTextAlignment(.center)
+                Text(playlist.description ?? "网易云音乐").font(.caption).lineLimit(1).opacity(0.75)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(width: 270, height: 84)
+            .background(.black.opacity(0.55))
+        }
+        .background(.black)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.08)))
+        .accessibilityElement(children: .combine)
     }
 
     private func hero(_ playlist: Playlist) -> some View {

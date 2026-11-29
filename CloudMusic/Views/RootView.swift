@@ -1,14 +1,14 @@
 import SwiftUI
 
 enum MusicTab: String, CaseIterable, Identifiable {
-    case listen = "现在就听"
+    case listen = "主页"
     case discover = "发现"
     case library = "资料库"
     case search = "搜索"
     var id: String { rawValue }
     var symbol: String {
         switch self {
-        case .listen: "play.circle.fill"
+        case .listen: "house.fill"
         case .discover: "square.grid.2x2.fill"
         case .library: "music.note.house.fill"
         case .search: "magnifyingglass"
@@ -45,6 +45,18 @@ struct RootView: View {
                         content(for: selection, height: height).id(selection)
                     }
                     .navigationSplitViewStyle(.balanced)
+                } else if #available(iOS 26.0, *) {
+                    TabView(selection: $selection) {
+                        ForEach([MusicTab.listen, .discover, .library]) { tab in
+                            Tab(tab.rawValue, systemImage: tab.symbol, value: tab) {
+                                content(for: tab, height: height)
+                            }
+                        }
+                        Tab(value: MusicTab.search, role: .search) {
+                            content(for: .search, height: height)
+                        }
+                    }
+                    .tabBarMinimizeBehavior(.onScrollDown)
                 } else {
                     TabView(selection: $selection) {
                         ForEach(MusicTab.allCases) { tab in

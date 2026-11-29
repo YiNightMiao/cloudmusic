@@ -134,7 +134,7 @@ struct NowPlayingView: View {
                                 }
                             }
                             .frame(maxHeight: .infinity)
-                            playback(song, compact: size.height < 650, artworkInHeader: panel != .artwork)
+                            playback(song, compact: size.height < 650, artworkInHeader: panel != .artwork, phone: true)
                         }
                         .frame(maxWidth: 440)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -189,8 +189,8 @@ struct NowPlayingView: View {
         }
     }
 
-    private func playback(_ song: Song, compact: Bool, artworkInHeader: Bool) -> some View {
-        VStack(spacing: compact ? 4 : 10) {
+    private func playback(_ song: Song, compact: Bool, artworkInHeader: Bool, phone: Bool = false) -> some View {
+        VStack(spacing: compact ? 4 : (phone ? 20 : 10)) {
             HStack(spacing: 10) {
                 if artworkInHeader {
                     artworkSlot(song, radius: 7)
@@ -201,7 +201,7 @@ struct NowPlayingView: View {
                     showSongDetails(SongDetails(song: song) { player.togglePlayback() })
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(song.name).font(.title3.bold()).lineLimit(1)
+                        Text(song.name).font(phone ? .title2.bold() : .title3.bold()).lineLimit(1)
                         Text(player.isPreview ? "播放器预览" : song.artistName)
                             .font(.subheadline).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
                     }
@@ -214,12 +214,27 @@ struct NowPlayingView: View {
                 Spacer(minLength: 0)
                 Button { Task { await library.toggleLike(song) } } label: {
                     Image(systemName: library.likedIDs.contains(song.id) ? "heart.fill" : "heart")
-                        .font(.title3).frame(width: 44, height: 44)
+                        .font(phone ? .body.weight(.semibold) : .title3)
+                        .frame(width: phone ? 34 : 44, height: phone ? 34 : 44)
+                        .background(.white.opacity(phone ? 0.14 : 0), in: Circle())
+                        .frame(width: 44, height: 44)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .disabled(player.isPreview || library.updatingLikes.contains(song.id))
                 .opacity(player.isPreview ? 0.45 : 1)
                 .accessibilityLabel(library.likedIDs.contains(song.id) ? "取消喜欢" : "喜欢这首歌")
+                if phone {
+                    Button {
+                        showSongDetails(SongDetails(song: song) { player.togglePlayback() })
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.body.weight(.bold))
+                            .frame(width: 34, height: 34)
+                            .background(.white.opacity(0.14), in: Circle())
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("更多")
+                }
             }
             if let error = player.error ?? library.error {
                 Text(error).font(.caption).lineLimit(2).foregroundStyle(.white.opacity(0.76))
@@ -227,8 +242,9 @@ struct NowPlayingView: View {
             }
             PlaybackProgress()
             HStack(spacing: compact ? 15 : 24) {
+                if phone { Spacer(minLength: 0) }
                 Button { backwardTaps += 1; player.previous() } label: {
-                    Image(systemName: "backward.fill").font(.system(size: 27))
+                    Image(systemName: "backward.fill").font(.system(size: phone ? 33 : 27))
                         .symbolEffect(.bounce.byLayer.down, options: .speed(1.4), value: backwardTaps)
                         .frame(width: 48, height: 48)
                 }
@@ -236,21 +252,24 @@ struct NowPlayingView: View {
                 .accessibilityLabel("上一首")
                 Button { player.togglePlayback() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: compact ? 36 : 45, weight: .medium))
+                        .font(.system(size: compact ? 36 : (phone ? 50 : 45), weight: .medium))
                         .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer)))
                         .frame(width: 64, height: compact ? 48 : 60)
                 }
                 .buttonStyle(TransportButtonStyle())
                 .disabled(player.isPreview)
                 .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
+                if phone { Spacer(minLength: 0) }
                 Button { forwardTaps += 1; player.next() } label: {
-                    Image(systemName: "forward.fill").font(.system(size: 27))
+                    Image(systemName: "forward.fill").font(.system(size: phone ? 33 : 27))
                         .symbolEffect(.bounce.byLayer.down, options: .speed(1.4), value: forwardTaps)
                         .frame(width: 48, height: 48)
                 }
                 .buttonStyle(TransportButtonStyle())
                 .accessibilityLabel("下一首")
+                if phone { Spacer(minLength: 0) }
             }
+            .padding(.horizontal, phone ? 18 : 0)
             VolumeSlider()
             HStack {
                 panelButton(.lyrics, "quote.bubble", "歌词")
@@ -259,7 +278,8 @@ struct NowPlayingView: View {
                 Spacer()
                 panelButton(.queue, "list.bullet", "播放队列")
             }
-            .padding(.horizontal, 3)
+            .padding(.horizontal, phone ? 26 : 3)
+            .opacity(phone ? 0.8 : 1)
         }
         .buttonStyle(PlayerPressStyle())
         .animation(.easeInOut(duration: reduceMotion ? 0.12 : 0.23), value: song.id)
