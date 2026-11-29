@@ -36,7 +36,7 @@ struct ListenView: View {
                             PlaylistLink(playlist: playlist) { PlaylistCard(playlist: playlist) }
                         }
                     }
-                } else if !library.isLoading && library.error == nil {
+                } else if library.homePlaylists.isEmpty && !library.isLoading && library.error == nil {
                     ContentUnavailableView("暂时没有推荐", systemImage: "music.note", description: Text("稍后下拉刷新，发现更多音乐。"))
                 }
             }
