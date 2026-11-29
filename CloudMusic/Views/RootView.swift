@@ -49,14 +49,20 @@ struct RootView: View {
                     TabView(selection: $selection) {
                         ForEach([MusicTab.listen, .discover, .library]) { tab in
                             Tab(tab.rawValue, systemImage: tab.symbol, value: tab) {
-                                content(for: tab, height: height)
+                                content(for: tab, height: height, miniInset: false)
                             }
                         }
                         Tab(value: MusicTab.search, role: .search) {
-                            content(for: .search, height: height)
+                            content(for: .search, height: height, miniInset: false)
                         }
                     }
                     .tabBarMinimizeBehavior(.onScrollDown)
+                    .tabViewBottomAccessory {
+                        AccessoryMiniPlayer(progress: playerProgress,
+                                            onPull: { updatePull($0, opening: true, height: height) },
+                                            onPullEnded: { endPull($0, opening: true, height: height) },
+                                            onPullCancelled: cancelPull)
+                    }
                 } else {
                     TabView(selection: $selection) {
                         ForEach(MusicTab.allCases) { tab in
@@ -104,7 +110,7 @@ struct RootView: View {
         }
     }
 
-    private func content(for tab: MusicTab, height: CGFloat) -> some View {
+    private func content(for tab: MusicTab, height: CGFloat, miniInset: Bool = true) -> some View {
         let transition = PlaylistTransition(namespace: playlistTransition, tab: tab)
         return NavigationStack {
             Group {
@@ -134,7 +140,7 @@ struct RootView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 6) {
-            if player.song != nil {
+            if miniInset, player.song != nil {
                 MiniPlayerView(tracksGeometry: tab == selection, progress: playerProgress,
                                onPull: { updatePull($0, opening: true, height: height) },
                                onPullEnded: { endPull($0, opening: true, height: height) },

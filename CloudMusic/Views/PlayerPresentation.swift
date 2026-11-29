@@ -38,9 +38,9 @@ struct PlayerPresentation: View {
             let insets = safe.safeAreaInsets
             GeometryReader { bounds in
                 let full = CGRect(origin: .zero, size: bounds.size)
-                let mini = frames.surface.map { bounds[$0] } ?? CGRect(
-                    x: 12, y: full.height - insets.bottom - 62, width: max(0, full.width - 24), height: 56
-                )
+                let mini = frames.surface.map { bounds[$0] } ?? (full.width < 700
+                    ? CGRect(x: 20, y: full.height - insets.bottom - 105, width: max(0, full.width - 40), height: 48)
+                    : CGRect(x: 12, y: full.height - insets.bottom - 62, width: max(0, full.width - 24), height: 56))
                 let phase = min(max(progress, 0), 1)
                 let cardY = reduceMotion ? 0 : (1 - progress) * mini.minY
                 let screenRadius: CGFloat = full.width >= 700 ? 18 : 44

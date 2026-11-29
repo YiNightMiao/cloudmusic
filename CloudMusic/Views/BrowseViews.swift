@@ -7,6 +7,7 @@ struct ListenView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
+                if sizeClass == .compact { PageHeader(title: "主页").padding(.horizontal, 20) }
                 if library.isPreview {
                     Button { library.showSettings = true } label: {
                         HStack(spacing: 9) {
@@ -17,36 +18,30 @@ struct ListenView: View {
                         }
                         .padding(14).background(Theme.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                     }
+                    .padding(.horizontal, margin)
                 }
                 if let error = library.error {
                     ErrorNotice(message: error) { Task { await library.refresh() } }
+                        .padding(.horizontal, margin)
                 }
                 if library.isLoading && library.homePlaylists.isEmpty {
                     MusicLoadingIndicator(title: "正在载入").frame(maxWidth: .infinity).padding(60)
                 }
-                if sizeClass == .compact, !library.homePlaylists.isEmpty {
+                if !library.homePlaylists.isEmpty {
                     compactShelves
-                } else if let first = library.homePlaylists.first {
-                    PlaylistLink(playlist: first) { hero(first) }
-                }
-                if sizeClass != .compact, !library.homePlaylists.isEmpty {
-                    SectionHeading(title: library.isPreview ? "预览歌单" : "为你精选")
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 145, maximum: 235), spacing: 18)], alignment: .leading, spacing: 25) {
-                        ForEach(library.homePlaylists.dropFirst().prefix(12)) { playlist in
-                            PlaylistLink(playlist: playlist) { PlaylistCard(playlist: playlist) }
-                        }
-                    }
                 } else if library.homePlaylists.isEmpty && !library.isLoading && library.error == nil {
                     ContentUnavailableView("暂时没有推荐", systemImage: "music.note", description: Text("稍后下拉刷新，发现更多音乐。"))
                 }
             }
-            .padding(.horizontal, sizeClass == .compact ? 0 : 24).padding(.top, 6).padding(.bottom, 30)
-            .frame(maxWidth: 1400)
+            .padding(.top, 6).padding(.bottom, 30)
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("主页")
+        .toolbar(sizeClass == .compact ? .hidden : .automatic, for: .navigationBar)
         .refreshable { await library.refresh() }
     }
+
+    private var margin: CGFloat { sizeClass == .compact ? 20 : 24 }
 
     private var compactShelves: some View {
         let picks = Array(library.homePlaylists.prefix(6))
@@ -61,7 +56,7 @@ struct ListenView: View {
                 shelf("更多推荐") {
                     ForEach(more) { playlist in
                         PlaylistLink(playlist: playlist) {
-                            PlaylistCard(playlist: playlist).frame(width: 160)
+                            PlaylistCard(playlist: playlist).frame(width: sizeClass == .compact ? 160 : 190)
                         }
                     }
                 }
@@ -75,13 +70,13 @@ struct ListenView: View {
                 Text(title).font(.title2.bold())
                 Image(systemName: "chevron.right").font(.headline.bold()).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, margin)
             .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) { content() }
                     .scrollTargetLayout()
             }
-            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .contentMargins(.horizontal, margin, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
         }
@@ -89,54 +84,36 @@ struct ListenView: View {
 
     private func pickCard(_ playlist: Playlist) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return VStack(spacing: 0) {
+        return ZStack(alignment: .bottomLeading) {
             Artwork(url: playlist.artworkURL, asset: playlist.previewArtwork, radius: 0)
-                .frame(width: 270, height: 270)
+                .frame(width: 336, height: 336)
+                .frame(width: 252, height: 336)
                 .clipped()
-            VStack(spacing: 4) {
-                Text(playlist.name).font(.headline).lineLimit(2).multilineTextAlignment(.center)
-                Text(playlist.description ?? "网易云音乐").font(.caption).lineLimit(1).opacity(0.75)
+            LinearGradient(colors: [.clear, .black.opacity(0.25), .black.opacity(0.82)],
+                           startPoint: .center, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(playlist.name).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(playlist.description ?? "网易云音乐").font(.caption).lineLimit(2).opacity(0.78)
             }
+            .multilineTextAlignment(.leading)
             .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .frame(width: 270, height: 84)
-            .background(.black.opacity(0.55))
+            .padding(14)
         }
-        .background(.black)
+        .frame(width: 252, height: 336)
         .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(0.08)))
-        .accessibilityElement(children: .combine)
-    }
-
-    private func hero(_ playlist: Playlist) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            Artwork(url: playlist.artworkURL, asset: playlist.previewArtwork, radius: 18)
-            LinearGradient(colors: [.clear, .black.opacity(0.15), .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(playlist.name).font(.system(.largeTitle, design: .rounded, weight: .bold)).lineLimit(2)
-                HStack(alignment: .bottom, spacing: 18) {
-                    Text(playlist.description ?? "听见此刻的好音乐")
-                        .font(.subheadline).lineLimit(2).opacity(0.9)
-                    Spacer(minLength: 8)
-                    Image(systemName: "play.fill")
-                        .font(.title3).frame(width: 48, height: 48)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-            }
-            .foregroundStyle(.white).padding(26)
-        }
-        .frame(height: 340)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
         .accessibilityElement(children: .combine)
     }
 }
 
 struct DiscoverView: View {
     @Environment(MusicLibrary.self) private var library
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                if sizeClass == .compact { PageHeader(title: "发现") }
                 if library.isPreview {
                     Text("界面预览 · 连接网易云后浏览真实歌单")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -149,9 +126,11 @@ struct DiscoverView: View {
                 }
                 if library.isLoading { MusicLoadingIndicator().frame(maxWidth: .infinity) }
             }
-            .padding(24).frame(maxWidth: 1400).frame(maxWidth: .infinity)
+            .padding(.horizontal, sizeClass == .compact ? 20 : 24).padding(.vertical, sizeClass == .compact ? 6 : 24)
+            .frame(maxWidth: 1400).frame(maxWidth: .infinity)
         }
         .navigationTitle("发现")
+        .toolbar(sizeClass == .compact ? .hidden : .automatic, for: .navigationBar)
         .refreshable { await library.refresh() }
     }
 }
@@ -170,6 +149,7 @@ struct LibraryView: View {
             if let profile = library.profile {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
+                        if sizeClass == .compact { PageHeader(title: "资料库") }
                         if let error = library.personalLibraryError {
                             ErrorNotice(message: error) { Task { await library.refreshPersonalLibrary() } }
                         }
@@ -193,7 +173,9 @@ struct LibraryView: View {
                                 playlistSection("收藏的歌单", playlists: saved)
                             }
                         }
-                    }.padding(sizeClass == .compact ? 20 : 24)
+                    }
+                    .padding(.horizontal, sizeClass == .compact ? 20 : 24)
+                    .padding(.vertical, sizeClass == .compact ? 6 : 24)
                 }
                 .refreshable { await library.refreshPersonalLibrary() }
             } else {
@@ -208,6 +190,7 @@ struct LibraryView: View {
         }
         .navigationDestination(for: LibraryCategory.self) { categoryView($0) }
         .navigationTitle("资料库")
+        .toolbar(sizeClass == .compact && library.profile != nil ? .hidden : .automatic, for: .navigationBar)
     }
 
     private func categoryView(_ category: LibraryCategory) -> some View {

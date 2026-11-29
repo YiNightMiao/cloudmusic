@@ -3,6 +3,8 @@ import AVKit
 import MediaPlayer
 
 struct MiniPlayerView: View {
+    var accessory = false
+    var inline = false
     let tracksGeometry: Bool
     let progress: CGFloat
     let onPull: (DragGesture.Value) -> Void
@@ -19,9 +21,11 @@ struct MiniPlayerView: View {
                         cover(song)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(song.name).font(.footnote.weight(.semibold)).lineLimit(1)
-                            Text(player.error ?? (player.isPreview ? "播放器预览" : song.artistName))
-                                .font(.caption2).foregroundStyle(player.error == nil ? .secondary : Theme.accent)
-                                .lineLimit(1)
+                            if !inline {
+                                Text(player.error ?? (player.isPreview ? "播放器预览" : song.artistName))
+                                    .font(.caption2).foregroundStyle(player.error == nil ? .secondary : Theme.accent)
+                                    .lineLimit(1)
+                            }
                         }
                         Spacer(minLength: 0)
                     }
@@ -38,15 +42,17 @@ struct MiniPlayerView: View {
                 }
                 .disabled(player.isPreview)
                 .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
-                Button { player.next() } label: {
-                    Image(systemName: "forward.fill").font(.system(size: 19, weight: .semibold)).frame(width: 40, height: 40)
+                if !inline {
+                    Button { player.next() } label: {
+                        Image(systemName: "forward.fill").font(.system(size: 19, weight: .semibold)).frame(width: 40, height: 40)
+                    }
+                    .accessibilityLabel("下一首")
                 }
-                .accessibilityLabel("下一首")
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .padding(.leading, 7).padding(.trailing, 6).padding(.vertical, 4)
-            .modifier(MiniPlayerBackground())
+            .padding(.leading, accessory ? 10 : 7).padding(.trailing, 6).padding(.vertical, accessory ? 0 : 4)
+            .modifier(MiniPlayerBackground(enabled: !accessory))
             .transformAnchorPreference(key: MiniPlayerFrames.self, value: .bounds) { frames, anchor in
                 if tracksGeometry { frames.surface = anchor }
             }
@@ -57,16 +63,54 @@ struct MiniPlayerView: View {
     @ViewBuilder
     private func cover(_ song: Song) -> some View {
         Artwork(url: song.artworkURL, asset: song.previewArtwork, radius: 6)
-            .frame(width: 34, height: 34)
+            .frame(width: inline ? 26 : 34, height: inline ? 26 : 34)
             .anchorPreference(key: MiniPlayerFrames.self, value: .bounds) {
                 tracksGeometry ? MiniPlayerFrames(artwork: $0) : MiniPlayerFrames()
             }
     }
 }
 
+@available(iOS 26.0, *)
+struct AccessoryMiniPlayer: View {
+    let progress: CGFloat
+    let onPull: (DragGesture.Value) -> Void
+    let onPullEnded: (DragGesture.Value) -> Void
+    let onPullCancelled: () -> Void
+    @Environment(MusicPlayer.self) private var player
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    var body: some View {
+        if player.song != nil {
+            MiniPlayerView(accessory: true, inline: placement == .inline, tracksGeometry: true,
+                           progress: progress, onPull: onPull, onPullEnded: onPullEnded,
+                           onPullCancelled: onPullCancelled)
+        } else {
+            HStack(spacing: 10) {
+                Image(systemName: "music.note")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: placement == .inline ? 26 : 34, height: placement == .inline ? 26 : 34)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                Text("未在播放").font(.footnote.weight(.semibold))
+                Spacer(minLength: 0)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 40, height: 40)
+            }
+            .padding(.leading, 10).padding(.trailing, 6)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 private struct MiniPlayerBackground: ViewModifier {
+    var enabled = true
+
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if !enabled {
+            content
+        } else if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: Capsule())
         } else {
             content
@@ -87,6 +131,9 @@ struct NowPlayingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var collapseFocused: Bool
     @State private var panel = Panel.artwork
+    @State private var controlsHidden = false
+    @State private var activity = 0
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var forwardTaps = 0
     @State private var backwardTaps = 0
 
@@ -150,9 +197,22 @@ struct NowPlayingView: View {
                                 }
                             }
                             .frame(maxHeight: .infinity)
-                            playback(song, compact: size.height < 650, artworkInHeader: false, phone: true,
-                                     showsHeader: panel == .artwork)
+                            .simultaneousGesture(DragGesture(minimumDistance: 0)
+                                .onChanged { _ in if controlsHidden { revealControls() } }
+                                .onEnded { _ in revealControls() })
+                            if !(controlsHidden && panel == .lyrics) {
+                                playback(song, compact: size.height < 650, artworkInHeader: false, phone: true,
+                                         showsHeader: panel == .artwork)
+                                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 30)))
+                            }
                         }
+                        .task(id: "\(panel)|\(player.isPlaying)|\(activity)") {
+                            guard panel == .lyrics, player.isPlaying, !voiceOver else { return }
+                            try? await Task.sleep(for: .seconds(4))
+                            guard !Task.isCancelled else { return }
+                            withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.45)) { controlsHidden = true }
+                        }
+                        .onChange(of: player.isPlaying) { if !player.isPlaying { revealControls() } }
                         .frame(maxWidth: 440)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -169,6 +229,12 @@ struct NowPlayingView: View {
         .onChange(of: player.isExpanded, initial: true) {
             collapseFocused = player.isExpanded
         }
+    }
+
+    private func revealControls() {
+        activity += 1
+        guard controlsHidden else { return }
+        withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.3)) { controlsHidden = false }
     }
 
     private func grabber(compact: Bool) -> some View {
@@ -314,13 +380,14 @@ struct NowPlayingView: View {
         Button {
             withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(duration: 0.40, bounce: 0.06)) {
                 panel = panel == item ? .artwork : item
+                controlsHidden = false
             }
         } label: {
-            Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white.opacity(panel == item ? 1 : 0.70))
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(panel == item ? .black.opacity(0.62) : .white.opacity(0.70))
+                .frame(width: 34, height: 34)
+                .background(panel == item ? .white.opacity(0.72) : .clear, in: Circle())
                 .frame(width: 46, height: 44)
-                .background(panel == item ? .white.opacity(0.20) : .clear,
-                            in: RoundedRectangle(cornerRadius: 11))
         }
         .accessibilityLabel(label)
         .accessibilityAddTraits(panel == item ? .isSelected : [])
