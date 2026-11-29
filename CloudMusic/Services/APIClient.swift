@@ -99,6 +99,15 @@ struct APIClient: Sendable {
         }
     }
 
+    func setPlaylistCollected(_ collected: Bool, playlistID: Int) async throws {
+        let response: APIEnvelope = try await request("playlist/subscribe", parameters: [
+            "id": String(playlistID), "t": collected ? "1" : "2"
+        ])
+        guard response.code == 200 else {
+            throw MusicError.message(response.errorMessage ?? "网易云未确认歌单收藏状态，请重试。")
+        }
+    }
+
     func songs(playlistID: Int) async throws -> [Song] {
         var songs: [Song] = []
         let pageSize = 500

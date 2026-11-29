@@ -8,12 +8,15 @@ final class MusicLibrary {
     private(set) var profile: UserProfile?
     private(set) var recommendations: [Playlist] = []
     private(set) var userPlaylists: [Playlist] = []
+    private(set) var hasLoadedPersonalPlaylists = false
+    private(set) var updatingPlaylistIDs: Set<Int> = []
     private(set) var likedIDs: Set<Int> = []
     private(set) var updatingLikes: Set<Int> = []
     private(set) var isLoading = false
     private(set) var isLoadingPersonalLibrary = false
     private(set) var personalLibraryError: String?
     @ObservationIgnored private var personalRefreshID = UUID()
+    @ObservationIgnored private var playlistRevision = UUID()
     var error: String?
     var showSettings = false
 
@@ -53,14 +56,21 @@ final class MusicLibrary {
         api = client
         profile = nil
         self.recommendations = recommendations
-        userPlaylists = []
+        resetPersonalPlaylists()
         likedIDs = []
         updatingLikes = []
         isLoading = false
-        isLoadingPersonalLibrary = false
-        personalLibraryError = nil
         error = nil
         connectionID = UUID()
+    }
+
+    private func resetPersonalPlaylists() {
+        userPlaylists = []
+        hasLoadedPersonalPlaylists = false
+        updatingPlaylistIDs = []
+        isLoadingPersonalLibrary = false
+        personalLibraryError = nil
+        personalRefreshID = UUID()
     }
 
     func refresh() async {
@@ -86,7 +96,7 @@ final class MusicLibrary {
             if profile == nil {
                 self.api?.cookie = ""
                 KeychainStore.clear(server: api.credentialScope)
-                userPlaylists = []
+                resetPersonalPlaylists()
                 likedIDs = []
                 error = "登录已过期，请重新登录网易云账号。"
                 return
@@ -108,6 +118,9 @@ final class MusicLibrary {
         }
         guard connection == connectionID else { throw CancellationError() }
         try KeychainStore.save(cookie, server: client.credentialScope)
+        if self.profile?.userId != profile.userId || api?.cookie != cookie {
+            resetPersonalPlaylists()
+        }
         api = client
         self.profile = profile
         await refreshPersonalLibrary()
@@ -121,14 +134,22 @@ final class MusicLibrary {
         isLoadingPersonalLibrary = true
         personalLibraryError = nil
         func isCurrent() -> Bool {
-            generation == connectionID && personalRefreshID == refreshID && self.profile?.userId == profile.userId
+            generation == connectionID && personalRefreshID == refreshID
+                && self.profile?.userId == profile.userId && self.api?.cookie == api.cookie
         }
         defer { if isCurrent() { isLoadingPersonalLibrary = false } }
         async let likes: LikeResponse = api.request("likelist", parameters: ["uid": String(profile.userId)])
         do {
-            let playlists = try await api.personalPlaylists(userID: profile.userId)
-            guard isCurrent() else { return }
-            userPlaylists = playlists
+            while isCurrent() {
+                let revision = playlistRevision
+                let playlists = try await api.personalPlaylists(userID: profile.userId)
+                guard isCurrent() else { return }
+                // A refresh that was already running may have missed a completed write.
+                guard revision == playlistRevision else { continue }
+                userPlaylists = playlists
+                hasLoadedPersonalPlaylists = true
+                break
+            }
         } catch is CancellationError { return }
         catch {
             guard isCurrent() else { return }
@@ -137,6 +158,52 @@ final class MusicLibrary {
         if let response = try? await likes, isCurrent() {
             likedIDs = Set(response.ids)
         }
+    }
+
+    func ownsPlaylist(_ playlist: Playlist) -> Bool {
+        guard let userID = profile?.userId else { return false }
+        return playlist.userId == userID || userPlaylists.contains {
+            $0.id == playlist.id && !$0.isCollected(by: userID)
+        }
+    }
+
+    func isPlaylistCollected(_ playlist: Playlist) -> Bool {
+        guard let userID = profile?.userId else { return false }
+        return userPlaylists.contains { $0.id == playlist.id && $0.isCollected(by: userID) }
+    }
+
+    func togglePlaylistCollection(_ playlist: Playlist) async throws {
+        guard playlist.id > 0 else { return }
+        guard let api, let profile else { showSettings = true; return }
+        guard !ownsPlaylist(playlist), updatingPlaylistIDs.insert(playlist.id).inserted else { return }
+        let generation = connectionID
+        func isCurrent() -> Bool {
+            generation == connectionID && self.profile?.userId == profile.userId && self.api?.cookie == api.cookie
+        }
+        defer { if isCurrent() { updatingPlaylistIDs.remove(playlist.id) } }
+
+        if !hasLoadedPersonalPlaylists { await refreshPersonalLibrary() }
+        guard isCurrent() else { throw CancellationError() }
+        guard hasLoadedPersonalPlaylists else {
+            throw MusicError.message(personalLibraryError ?? "暂时无法确认收藏状态，请重试。")
+        }
+        guard !ownsPlaylist(playlist) else { return }
+
+        let collected = !isPlaylistCollected(playlist)
+        do {
+            try await api.setPlaylistCollected(collected, playlistID: playlist.id)
+        } catch {
+            guard isCurrent() else { throw CancellationError() }
+            throw error
+        }
+        guard isCurrent() else { throw CancellationError() }
+        userPlaylists.removeAll { $0.id == playlist.id }
+        if collected {
+            var saved = playlist
+            saved.subscribed = true
+            userPlaylists.append(saved)
+        }
+        playlistRevision = UUID()
     }
 
     func toggleLike(_ song: Song) async {

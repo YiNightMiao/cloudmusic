@@ -152,6 +152,7 @@ struct PlaylistDetailView: View {
     @State private var songs: [Song] = []
     @State private var loading = true
     @State private var error: String?
+    @State private var collectionError: String?
 
     var body: some View {
         ScrollView {
@@ -184,6 +185,14 @@ struct PlaylistDetailView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: library.connectionID) { await load() }
+        .alert("收藏操作失败", isPresented: Binding(
+            get: { collectionError != nil },
+            set: { if !$0 { collectionError = nil } }
+        )) {
+            Button("好", role: .cancel) { collectionError = nil }
+        } message: {
+            Text(collectionError ?? "")
+        }
     }
 
     private var cover: some View {
@@ -198,15 +207,43 @@ struct PlaylistDetailView: View {
             if let text = playlist.description, !text.isEmpty {
                 Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(4)
             }
-            Button {
-                if let song = songs.first { player.play(song, queue: songs, api: library.api) }
-            } label: {
-                Label(playlist.id < 0 ? "预览播放器" : "播放", systemImage: "play.fill")
-                    .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 7)
+            HStack(spacing: 12) {
+                Button {
+                    if let song = songs.first { player.play(song, queue: songs, api: library.api) }
+                } label: {
+                    Label(playlist.id < 0 ? "预览播放器" : "播放", systemImage: "play.fill")
+                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 7)
+                }
+                .buttonStyle(.borderedProminent).disabled(songs.isEmpty)
+                if playlist.id > 0 && !library.ownsPlaylist(playlist) {
+                    collectionButton
+                }
             }
-            .buttonStyle(.borderedProminent).disabled(songs.isEmpty)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var collectionButton: some View {
+        let collected = library.isPlaylistCollected(playlist)
+        let updating = library.updatingPlaylistIDs.contains(playlist.id)
+        return Button {
+            Task {
+                do { try await library.togglePlaylistCollection(playlist) }
+                catch is CancellationError { return }
+                catch { collectionError = error.localizedDescription }
+            }
+        } label: {
+            ZStack {
+                Label(collected ? "已收藏" : "收藏", systemImage: collected ? "checkmark" : "plus")
+                    .opacity(updating ? 0 : 1)
+                if updating { ProgressView().controlSize(.small) }
+            }
+            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 7)
+        }
+        .buttonStyle(.bordered)
+        .disabled(updating || (library.isLoadingPersonalLibrary && !library.hasLoadedPersonalPlaylists))
+        .accessibilityLabel(collected ? "取消收藏歌单" : "收藏歌单")
+        .accessibilityAddTraits(collected ? .isSelected : [])
     }
 
     private func load() async {
