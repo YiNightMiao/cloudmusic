@@ -134,6 +134,7 @@ struct NowPlayingView: View {
     @State private var controlsHidden = false
     @State private var activity = 0
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @State private var forwardTaps = 0
     @State private var backwardTaps = 0
 
@@ -207,12 +208,15 @@ struct NowPlayingView: View {
                             }
                         }
                         .task(id: "\(panel)|\(player.isPlaying)|\(activity)") {
-                            guard panel == .lyrics, player.isPlaying, !voiceOver else { return }
+                            guard panel == .lyrics, player.isPlaying, !voiceOver, !switchControl,
+                                  !UIAccessibility.isAssistiveTouchRunning else { return }
                             try? await Task.sleep(for: .seconds(4))
                             guard !Task.isCancelled else { return }
                             withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.45)) { controlsHidden = true }
                         }
                         .onChange(of: player.isPlaying) { if !player.isPlaying { revealControls() } }
+                        .onChange(of: voiceOver || switchControl) { revealControls() }
+                        .accessibilityAction(named: "显示播放控件") { revealControls() }
                         .frame(maxWidth: 440)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
