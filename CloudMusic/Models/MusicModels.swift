@@ -172,8 +172,8 @@ enum LyricParser {
         let duet = Duet(artistNames: artistNames)
         if let duet {
             let plain = duet.tagged(parse(lrc))
-            lines = duet.tagged(lines, matching: plain).map(\.lyric)
-            if lines.isEmpty { lines = plain.map(\.lyric) }
+            let timed = duet.tagged(lines)
+            lines = timed.isEmpty ? plain.map(\.lyric) : duet.reconciled(timed, with: plain)
         } else if lines.isEmpty {
             lines = parse(lrc)
         }
@@ -227,13 +227,10 @@ enum LyricParser {
                 .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         }
 
-        func tagged(_ lines: [LyricLine], matching plain: [TaggedLine] = []) -> [TaggedLine] {
-            let byText = Dictionary(grouping: plain.filter { $0.cue != nil }) { Self.normalized($0.lyric.text) }
+        func tagged(_ lines: [LyricLine]) -> [TaggedLine] {
             var activeCue: Cue?
             var pendingCue: Cue?
             var cueIndex = 0
-            var handoff: (time: Double, plainCueIndex: Int?)?
-            var lastMatchedCueIndex = 0
             return lines.compactMap { line in
                 let sections = line.text.split(separator: "\n", omittingEmptySubsequences: false)
                 var sung: [Substring] = []
@@ -252,30 +249,53 @@ enum LyricParser {
                 }
                 guard !sung.isEmpty else { return nil }
                 var row = sung.count == sections.count ? line : LyricLine(time: line.time, text: sung.joined(separator: "\n"))
-                // LRC and YRC clocks can differ. Match the sung text near this timestamp.
-                let candidates = (byText[Self.normalized(row.text)] ?? []).filter {
-                    ($0.cue?.index ?? 0) >= lastMatchedCueIndex
-                }
-                let nearest = candidates.min { abs($0.lyric.time - row.time) < abs($1.lyric.time - row.time) }
-                let matchedCue = nearest.flatMap { abs($0.lyric.time - row.time) < 1 ? $0.cue : nil }
-                if let rowCue {
-                    activeCue = rowCue
-                    handoff = (row.time, matchedCue?.index)
-                    if let matchedCue { lastMatchedCueIndex = matchedCue.index }
-                }
+                if let rowCue { activeCue = rowCue }
                 row.vocalPart = activeCue?.part
-                if rowCue == nil, let matchedCue {
-                    // A plain cue labels just this matched row. A timed handoff takes
-                    // precedence over older plain cues even without a text match at the handoff.
-                    let isLater = handoff.map { boundary in
-                        boundary.plainCueIndex.map { matchedCue.index > $0 } ?? (matchedCue.time > boundary.time)
-                    } ?? true
-                    if isLater {
-                        row.vocalPart = matchedCue.part
-                        lastMatchedCueIndex = matchedCue.index
-                    }
-                }
                 return TaggedLine(lyric: row, cue: activeCue)
+            }
+        }
+
+        func reconciled(_ timed: [TaggedLine], with plain: [TaggedLine]) -> [LyricLine] {
+            guard plain.contains(where: { $0.cue != nil }) else { return timed.map(\.lyric) }
+            let matchTolerance = 1.0
+            let byText = Dictionary(grouping: plain) { Self.normalized($0.lyric.text) }
+            let timedText = timed.map { Self.normalized($0.lyric.text) }
+            let timedCounts = timedText.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+            // A line that occurs once in both tracks can align nearby handoffs across the two clocks.
+            let anchors = zip(timed, timedText).compactMap { row, text -> (time: Double, offset: Double)? in
+                guard timedCounts[text] == 1, let matches = byText[text], matches.count == 1 else { return nil }
+                let offset = matches[0].lyric.time - row.lyric.time
+                return abs(offset) < matchTolerance ? (row.lyric.time, offset) : nil
+            }
+
+            var timedCueIndex = 0
+            var minimumPlainCueIndex = 1
+            return timed.enumerated().map { index, tagged in
+                var row = tagged.lyric
+                let cueIndex = tagged.cue?.index ?? 0
+                let startsHandoff = cueIndex != timedCueIndex
+                let candidates = byText[timedText[index]] ?? []
+                let nearest = candidates.lazy.filter { startsHandoff || ($0.cue?.index ?? 0) >= minimumPlainCueIndex }.min {
+                    abs($0.lyric.time - row.time) < abs($1.lyric.time - row.time)
+                }
+                let match = nearest.flatMap { abs($0.lyric.time - row.time) < matchTolerance ? $0 : nil }
+                if startsHandoff {
+                    timedCueIndex = cueIndex
+                    let activePlainCue: Cue?
+                    if let match {
+                        activePlainCue = match.cue
+                    } else {
+                        let anchor = anchors.min { abs($0.time - row.time) < abs($1.time - row.time) }
+                        let plainTime = row.time + (anchor?.offset ?? 0)
+                        activePlainCue = plain.last { ($0.cue?.time ?? .infinity) <= plainTime + 0.0005 }?.cue
+                    }
+                    // An explicit handoff takes precedence over the plain cue active at that point.
+                    if let activePlainCue { minimumPlainCueIndex = max(minimumPlainCueIndex, activePlainCue.index + 1) }
+                } else if let matchedCue = match?.cue {
+                    row.vocalPart = matchedCue.part
+                    minimumPlainCueIndex = matchedCue.index
+                }
+                return row
             }
         }
 

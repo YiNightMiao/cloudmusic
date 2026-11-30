@@ -108,6 +108,20 @@ struct CoreChecks {
                                                    words: unmatchedHandoffYRC, artistNames: singers)
         precondition(unmatchedHandoff.first?.text == "Hello!" && unmatchedHandoff.map(\.vocalPart) == [.second, .second, .together],
                      "A timed handoff also holds when its first row has no plain-text match")
+        let shiftedHandoff = LyricParser.compose(
+            lrc: "[00:01.00](First Singer)\n[00:01.10]Hello\n[00:01.50](Second Singer)\n[00:02.00]Your turn",
+            translation: nil,
+            words: "[1750,100](1750,100,0)（First Singer）\n[1850,200](1850,200,0)Hello!\n[2750,200](2750,200,0)Your turn",
+            artistNames: singers)
+        precondition(shiftedHandoff.map(\.vocalPart) == [.first, .second],
+                     "A nearby text match aligns clocks when a timed handoff has no text match")
+        let shiftedConflict = LyricParser.compose(
+            lrc: "[00:01.00](Second Singer)\n[00:01.10]Hello\n[00:02.00]Your turn",
+            translation: nil,
+            words: "[250,100](250,100,0)（First Singer）\n[350,200](350,200,0)Hello!\n[1250,200](1250,200,0)Your turn",
+            artistNames: singers)
+        precondition(shiftedConflict.map(\.vocalPart) == [.first, .first],
+                     "A shifted clock must not let an older plain cue override a timed handoff")
         let repeatedDuet = LyricParser.compose(
             lrc: "[00:09.00](Second Singer)\n[00:10.00]Oh\n[00:10.20](First Singer)\n[00:10.30]Hey\n[00:10.80]Oh",
             translation: nil, words: "[9500,300](9500,300,0)Oh\n[9800,500](9800,500,0)Hey\n[10300,400](10300,400,0)Oh",
