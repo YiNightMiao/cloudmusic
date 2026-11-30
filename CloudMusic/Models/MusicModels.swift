@@ -291,10 +291,15 @@ enum LyricParser {
                         let offset = anchor?.offset ?? 0
                         let plainTime = timedCue.time + offset
                         let cueAtMarker = plain.last { ($0.cue?.time ?? .infinity) <= plainTime + 0.0005 }?.cue
-                        // The opening plain row can have its own lead-in before the first sung timed row.
+                        // The plain opener can correspond to the first timed row or follow a timed-only ad-lib.
                         if cueAtMarker == nil, index == 0, let opening = plain.first, let cue = opening.cue,
                            opening.lyric.time <= row.time + offset + 0.0005 {
-                            activePlainCue = cue
+                            let openingText = Self.normalized(opening.lyric.text)
+                            let matchesLater = timed.indices.dropFirst().contains { next in
+                                timedText[next] == openingText
+                                    && abs(timed[next].lyric.time - opening.lyric.time) < matchTolerance
+                            }
+                            activePlainCue = matchesLater ? nil : cue
                         } else {
                             activePlainCue = cueAtMarker
                         }
