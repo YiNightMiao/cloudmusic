@@ -682,7 +682,8 @@ struct LyricsView: View {
                         .animation(!pressed && abs(distance) <= 10 ? appearance(distance) : nil) { row in
                             row.blur(radius: style.blur * fontSize / 33)
                                 .opacity(style.opacity)
-                                .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.97, anchor: .leading)
+                                .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.97,
+                                             anchor: line.vocalPart == .second ? .trailing : .leading)
                         }
                         .accessibilityHidden(!visible)
                         .accessibilityAddTraits(distance == 0 ? .isSelected : [])
@@ -807,7 +808,8 @@ struct LyricsView: View {
     private func lyricLine(_ line: LyricLine, distance: Int, pressed: Bool, fontSize: CGFloat,
                            duration: Double, end: Double) -> some View {
         let isActive = distance == 0
-        VStack(alignment: .leading, spacing: 5) {
+        let rightAligned = line.vocalPart == .second
+        VStack(alignment: rightAligned ? .trailing : .leading, spacing: 3) {
             Group {
                 if reduceMotion {
                     Text(line.text)
@@ -817,18 +819,19 @@ struct LyricsView: View {
                         .foregroundStyle(.white)
                 }
             }
-            .font(.system(size: fontSize, weight: .bold))
+            .font(.system(size: fontSize, weight: .bold).leading(.tight))
+            .tracking(-fontSize * 0.02)
 
             if showsTranslation, let translation = line.translation {
                 Text(translation)
-                    .font(.system(size: fontSize * 0.6, weight: .semibold))
+                    .font(.system(size: fontSize * 0.6, weight: .semibold).leading(.tight))
                     .foregroundStyle(.white.opacity(isActive || pressed ? 0.68 : 0.26))
             }
         }
-        .multilineTextAlignment(.leading)
+        .multilineTextAlignment(rightAligned ? .trailing : .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.trailing, fontSize * 1.1)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(rightAligned ? .leading : .trailing, fontSize * 1.1)
+        .frame(maxWidth: .infinity, alignment: rightAligned ? .trailing : .leading)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: isActive)
     }
 

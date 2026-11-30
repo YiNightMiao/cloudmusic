@@ -97,11 +97,16 @@ struct LyricWord: Hashable, Sendable {
     }
 }
 
+enum LyricVocalPart: Equatable, Sendable {
+    case first, second, together
+}
+
 struct LyricLine: Identifiable, Equatable, Sendable {
     let time: Double
     let text: String
     var translation: String? = nil
     var words: [LyricWord] = []
+    var vocalPart: LyricVocalPart? = nil
     var id: Double { time }
 
     func karaokeSegments(estimatedDuration: Double) -> [LyricWord] {
@@ -162,9 +167,32 @@ struct LyricLine: Identifiable, Equatable, Sendable {
 }
 
 enum LyricParser {
-    static func compose(lrc: String, translation: String?, words: String?) -> [LyricLine] {
+    static func compose(lrc: String, translation: String?, words: String?, artistNames: [String] = []) -> [LyricLine] {
         var lines = parseWords(words ?? "")
-        if lines.isEmpty { lines = parse(lrc) }
+        let duet = Duet(artistNames: artistNames)
+        if lines.isEmpty {
+            let plain = parse(lrc)
+            lines = duet?.tagged(plain) ?? plain
+        } else if let duet {
+            lines = duet.tagged(lines)
+            if lines.isEmpty {
+                lines = duet.tagged(parse(lrc))
+            } else if !lines.contains(where: { $0.vocalPart != nil }) {
+                // The LRC and YRC may use slightly different clocks. Transfer a part
+                // only if both tracks identify the same sung line near this timestamp.
+                let plain = duet.tagged(parse(lrc))
+                let tagged = Dictionary(grouping: plain.filter { $0.vocalPart != nil }) { Duet.normalized($0.text) }
+                for index in lines.indices {
+                    let time = lines[index].time
+                    let candidates = tagged[Duet.normalized(lines[index].text)] ?? []
+                    if let nearest = candidates.min(by: { abs($0.time - time) < abs($1.time - time) }),
+                       abs(nearest.time - time) < 1 {
+                        lines[index].vocalPart = nearest.vocalPart
+                    }
+                }
+            }
+        }
+        guard !lines.isEmpty else { return [] }
         let translated = parse(translation ?? "").filter {
             let text = $0.text.trimmingCharacters(in: .whitespaces)
             return !text.isEmpty && text != "//"
@@ -186,9 +214,55 @@ enum LyricParser {
         return lines
     }
 
+    private struct Duet {
+        let first: String
+        let second: String
+
+        init?(artistNames: [String]) {
+            let names = artistNames.map(Self.normalized)
+            guard names.count == 2, !names[0].isEmpty, !names[1].isEmpty, names[0] != names[1] else { return nil }
+            first = names[0]
+            second = names[1]
+        }
+
+        static func normalized(_ text: String) -> String {
+            text.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+
+        func tagged(_ lines: [LyricLine]) -> [LyricLine] {
+            var part: LyricVocalPart?
+            return lines.compactMap { line in
+                var row = line
+                // LRC may merge a cue and its sung line when their timestamps match.
+                let sections = line.text.split(separator: "\n", maxSplits: 1)
+                if let label = sections.first, let next = cue(String(label)) {
+                    part = next
+                    guard sections.count > 1 else { return nil }
+                    row = LyricLine(time: line.time, text: String(sections[1]))
+                }
+                row.vocalPart = part
+                return row
+            }
+        }
+
+        private func cue(_ marker: String) -> LyricVocalPart? {
+            let label = Self.normalized(marker)
+            guard (label.hasPrefix("(") && label.hasSuffix(")"))
+                || (label.hasPrefix("[") && label.hasSuffix("]")) else { return nil }
+            let name = String(label.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+            if name == first { return .first }
+            if name == second { return .second }
+            let names = name.split(whereSeparator: { "&+/、".contains($0) }).map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }
+            return names.count == 2 && Set(names) == Set([first, second]) ? .together : nil
+        }
+    }
+
     static func parseWords(_ text: String) -> [LyricLine] {
         let linePattern = try! NSRegularExpression(pattern: #"^\[(\d+),(\d+)\]"#)
-        let wordPattern = try! NSRegularExpression(pattern: #"\((\d+),(\d+),\d+\)([^(]*)"#)
+        let wordPattern = try! NSRegularExpression(pattern: #"\((\d+),(\d+),\d+\)(.*?)(?=\(\d+,\d+,\d+\)|$)"#)
         var lines: [LyricLine] = []
         for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces) as NSString

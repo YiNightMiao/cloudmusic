@@ -196,9 +196,10 @@ struct APIClient: Sendable {
         try await request("album", parameters: ["id": String(id)])
     }
 
-    func lyrics(songID: Int) async throws -> [LyricLine] {
+    func lyrics(songID: Int, artistNames: [String] = []) async throws -> [LyricLine] {
         let response: LyricsResponse = try await request("lyric", parameters: ["id": String(songID)])
-        return LyricParser.compose(lrc: response.lrc?.lyric ?? "", translation: response.tlyric?.lyric, words: response.yrc?.lyric)
+        return LyricParser.compose(lrc: response.lrc?.lyric ?? "", translation: response.tlyric?.lyric,
+                                   words: response.yrc?.lyric, artistNames: artistNames)
     }
 }
 

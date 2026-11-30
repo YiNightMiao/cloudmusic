@@ -56,6 +56,45 @@ struct CoreChecks {
         precondition(abs(estimated[1].start + estimated[1].duration - 6) < 0.001)
         print("PASS held lyric notes, timed rests and estimated phrase breaks")
 
+        let duetLRC = """
+        [00:01.00](First Singer)
+        [00:01.00]Hello (again)
+        [00:03.00](Second Singer)
+        [00:03.10]Your turn
+        [00:05.00](Second Singer & First Singer)
+        [00:05.10]Together
+        """
+        let duetYRC = """
+        [900,200](900,200,0)（First Singer）
+        [1100,500](1100,200,0)Hello (1300,300,0)(again)
+        [3000,100](3000,100,0)（Second Singer）
+        [3100,500](3100,500,0)Your turn
+        [5000,100](5000,100,0)（First Singer & Second Singer）
+        [5100,500](5100,500,0)Together
+        """
+        let singers = ["First Singer", "Second Singer"]
+        let plainDuet = LyricParser.compose(lrc: duetLRC, translation: "[00:03.10]你来唱",
+                                          words: nil, artistNames: singers)
+        precondition(plainDuet.map(\.vocalPart) == [.first, .second, .together])
+        precondition(plainDuet[0].text == "Hello (again)" && plainDuet[1].translation == "你来唱")
+        let timedRows = LyricParser.parseWords(duetYRC)
+        precondition(timedRows[1].text == plainDuet[0].text && timedRows[1].words.count == 2)
+        let timedDuet = LyricParser.compose(lrc: duetLRC, translation: nil,
+                                           words: duetYRC, artistNames: singers)
+        precondition(timedDuet.map(\.vocalPart) == [.first, .second, .together])
+        precondition(timedDuet[0].words == timedRows[1].words)
+        let unmarkedYRC = duetYRC.split(separator: "\n").filter { !$0.contains("（") }.joined(separator: "\n")
+        let fallbackDuet = LyricParser.compose(lrc: duetLRC, translation: nil,
+                                               words: unmarkedYRC, artistNames: singers)
+        precondition(fallbackDuet == timedDuet)
+        let unmarked = LyricParser.compose(lrc: "[00:01](Again)\n[00:02]Your turn", translation: nil,
+                                          words: nil, artistNames: singers)
+        precondition(unmarked.count == 2 && unmarked.allSatisfy { $0.vocalPart == nil })
+        let cuesOnly = LyricParser.compose(lrc: "[00:01](First Singer)", translation: "[00:01]你好",
+                                          words: nil, artistNames: singers)
+        precondition(cuesOnly.isEmpty)
+        print("PASS duet cues, plain and timed alignment, and parenthesized lyrics")
+
         let seekLines = [LyricLine(time: 0, text: "First"), LyricLine(time: 1.234, text: "Second")]
         let seekTarget = CMTime(seconds: seekLines[1].time, preferredTimescale: 1_000)
         precondition(seekTarget.seconds == seekLines[1].time)

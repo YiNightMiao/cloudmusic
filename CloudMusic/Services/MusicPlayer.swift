@@ -148,7 +148,7 @@ final class MusicPlayer {
             return
         }
         lyricsTask = Task { [weak self] in
-            let lyrics = (try? await api.lyrics(songID: song.id)) ?? []
+            let lyrics = (try? await api.lyrics(songID: song.id, artistNames: song.artists.map(\.name))) ?? []
             guard !Task.isCancelled else { return }
             self?.lyrics = lyrics
             self?.isLoadingLyrics = false
