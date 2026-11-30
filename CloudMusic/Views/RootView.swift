@@ -28,7 +28,7 @@ struct RootView: View {
     @State private var songDetails: SongDetails?
 
     private var settleAnimation: Animation {
-        reduceMotion ? .easeOut(duration: 0.16) : .spring(duration: 0.48, bounce: 0.06)
+        reduceMotion ? .easeOut(duration: 0.16) : .spring(duration: 0.5, bounce: 0)
     }
 
     var body: some View {
@@ -86,7 +86,9 @@ struct RootView: View {
             }
         }
         .environment(playerDrag)
-        .animation(settleAnimation, value: player.isExpanded)
+        .transaction(value: player.isExpanded) { transaction in
+            if transaction.animation == nil { transaction.animation = settleAnimation }
+        }
         .environment(\.showSongDetails) { songDetails = $0 }
         .onChange(of: player.song == nil) {
             if player.song == nil { playerDrag.progress = nil }
@@ -161,10 +163,19 @@ struct RootView: View {
         let distance = value.translation.height * direction
         let projected = value.predictedEndTranslation.height * direction
         let threshold = min(155, height * 0.21)
-        if distance > abs(value.translation.width)
-            && (distance > threshold || (distance > 20 && projected > threshold * 0.88)) {
+        let commits = distance > abs(value.translation.width)
+            && (distance > threshold || (distance > 20 && projected > threshold * 0.88))
+        if let progress = playerDrag.progress, !reduceMotion {
+            let expanded = commits ? opening : player.isExpanded
+            let remaining = (progress - (expanded ? 1 : 0)) * max(220, height * 0.9)
+            let direction: CGFloat = expanded ? -1 : 1
+            let velocity = value.velocity.height * direction / max(abs(remaining), 56)
+            let animation = Animation.interpolatingSpring(duration: commits ? 0.52 : 0.45, bounce: 0,
+                                                          initialVelocity: min(max(velocity, -1.1), 2.6))
+            settle(expanded: expanded, animation: animation)
+        } else if commits {
             settle(expanded: opening)
-        } else if opening, playerDrag.progress == nil,
+        } else if opening,
                   abs(value.translation.width) > max(45, abs(value.translation.height) * 1.25) {
             if value.translation.width < 0 { player.next() }
             else { player.previous() }
@@ -177,8 +188,8 @@ struct RootView: View {
         if playerDrag.progress != nil { settle(expanded: player.isExpanded) }
     }
 
-    private func settle(expanded: Bool) {
-        withAnimation(settleAnimation) {
+    private func settle(expanded: Bool, animation: Animation? = nil) {
+        withAnimation(animation ?? settleAnimation) {
             playerDrag.progress = nil
             player.isExpanded = expanded
         }

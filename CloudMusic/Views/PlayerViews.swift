@@ -616,7 +616,6 @@ struct LyricsView: View {
     @State private var pressedIndex: Int?
     @State private var pullingPlayer = false
     @GestureState private var trackingDrag = false
-    @State private var tracker = ActiveLineTracker()
     @Environment(\.playerPull) private var playerPull
 
     private let spacing: CGFloat = 2
@@ -646,7 +645,6 @@ struct LyricsView: View {
                 let intro = active == nil && firstTime >= 2
                 let follow = anchor - activeTop + (intro ? 46 : 0)
                 let pace = linePace(active)
-                let sequential = tracker.advance(to: active)
                 let offset = manualOffset ?? follow
                 let lastTop = tops.last ?? 0
                 let contentBottom = lastTop + (heights[player.lyrics.count - 1] ?? 56)
@@ -658,13 +656,14 @@ struct LyricsView: View {
                 VStack(alignment: .leading, spacing: spacing) {
                     ForEach(player.lyrics.indices, id: \.self) { index in
                         let line = player.lyrics[index]
+                        let end = index + 1 < player.lyrics.count ? player.lyrics[index + 1].time : player.duration
                         let distance = index - (active ?? -1)
                         let pressed = pressedIndex == index
                         let rowTop = tops[index] + offset
                         let rowBottom = rowTop + (heights[index] ?? 56)
                         let visible = rowBottom >= -geometry.size.height && rowTop <= 2 * geometry.size.height
-                        lyricLine(line, isActive: distance == 0, pressed: pressed, fontSize: fontSize,
-                                  duration: lineDuration(index))
+                        lyricLine(line, distance: distance, pressed: pressed, fontSize: fontSize,
+                                  duration: lineDuration(index), end: end)
                             .padding(.horizontal, 12)
                             .padding(.vertical, fontSize * 0.3)
                             .background {
@@ -682,12 +681,8 @@ struct LyricsView: View {
                             row.blur(radius: pressed || !visible ? 0 : blur(distance))
                                 .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.97, anchor: .leading)
                         }
-                        .opacity(visible ? 1 : 0)
+                        .accessibilityHidden(!visible)
                         .accessibilityAddTraits(distance == 0 ? .isSelected : [])
-                        // Each row lags the one above it, so rows spread apart and never overlap while scrolling up.
-                        .geometryGroup()
-                        .offset(y: offset)
-                        .animation(measured ? scrollAnimation(sequential ? distance : -1, pace: pace) : nil, value: offset)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -696,13 +691,17 @@ struct LyricsView: View {
                         IntroDots(duration: firstTime)
                             .padding(.horizontal, 12)
                             .frame(height: 46)
-                            .offset(y: offset - 46)
+                            .offset(y: -46)
                             .transition(.opacity)
-                            .animation(measured ? scrollAnimation(sequential ? 0 : -1, pace: pace) : nil, value: offset)
                             .accessibilityHidden(true)
                     }
                 }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: intro)
+                // A single spring retargets from the current position when another lyric starts mid-scroll.
+                // Let the row emphasis stagger independently, while the measured row spacing stays intact.
+                .geometryGroup()
+                .offset(y: offset)
+                .animation(measured ? scrollAnimation(pace: pace) : nil, value: offset)
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
                 .clipped()
                 .contentShape(Rectangle())
@@ -802,18 +801,20 @@ struct LyricsView: View {
     }
 
     @ViewBuilder
-    private func lyricLine(_ line: LyricLine, isActive: Bool, pressed: Bool, fontSize: CGFloat,
-                           duration: Double) -> some View {
+    private func lyricLine(_ line: LyricLine, distance: Int, pressed: Bool, fontSize: CGFloat,
+                           duration: Double, end: Double) -> some View {
+        let isActive = distance == 0
         VStack(alignment: .leading, spacing: 5) {
             Group {
-                if isActive && !pressed && !reduceMotion {
-                    KaraokeText(line: line, estimatedDuration: duration)
-                } else {
+                if reduceMotion {
                     Text(line.text)
+                        .foregroundStyle(.white.opacity(isActive || pressed ? 1 : 0.34))
+                } else {
+                    KaraokeText(line: line, estimatedDuration: duration, distance: distance, end: end, pressed: pressed)
+                        .foregroundStyle(.white)
                 }
             }
             .font(.system(size: fontSize, weight: .bold))
-            .foregroundStyle(.white.opacity(isActive || pressed ? 1 : 0.34))
 
             if showsTranslation, let translation = line.translation {
                 Text(translation)
@@ -825,6 +826,7 @@ struct LyricsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.trailing, fontSize * 1.1)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: isActive)
     }
 
     private func lineIndex(at y: CGFloat, tops: [CGFloat], offset: CGFloat) -> Int? {
@@ -855,12 +857,11 @@ struct LyricsView: View {
         return .easeInOut(duration: 0.45).delay(stagger(distance))
     }
 
-    private func scrollAnimation(_ distance: Int, pace: Double) -> Animation? {
+    private func scrollAnimation(pace: Double) -> Animation? {
         if dragBase != nil { return nil }
         if reduceMotion { return .easeOut(duration: 0.2) }
         if gliding { return .spring(duration: 0.85, bounce: 0) }
-        let step = Double(min(max(distance + 1, 0), 7))
-        return .spring(duration: pace, bounce: 0).delay(step * pace * 0.075)
+        return .spring(duration: pace, bounce: 0)
     }
 
     private func lineDuration(_ index: Int) -> Double {
@@ -903,20 +904,6 @@ struct LyricsView: View {
     }
 }
 
-// Rows only stagger when playback advances to the next line; seeks move every row together.
-private final class ActiveLineTracker {
-    private var last: Int?
-    private var sequential = true
-
-    func advance(to active: Int?) -> Bool {
-        if active != last {
-            sequential = (active ?? -1) == (last ?? -1) + 1
-            last = active
-        }
-        return sequential
-    }
-}
-
 private struct IntroDots: View {
     let duration: Double
     @Environment(MusicPlayer.self) private var player
@@ -947,14 +934,21 @@ private struct KaraokeTiming: TextAttribute {
 private struct KaraokeText: View {
     let line: LyricLine
     let estimatedDuration: Double
+    let distance: Int
+    let end: Double
+    let pressed: Bool
     @Environment(MusicPlayer.self) private var player
     @Environment(PlayerDrag.self) private var drag
 
     var body: some View {
         let text = timedText
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: drag.isActive || !player.isExpanded || !player.isPlaying)) { context in
-            let time = player.isPlaying ? player.playbackTime(at: context.date) : player.elapsed
-            text.textRenderer(KaraokeRenderer(time: time))
+        let active = distance == 0
+        let ticking = active && !drag.isActive && player.isExpanded && player.isPlaying
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !ticking)) { context in
+            let time = active
+                ? (player.isPlaying ? player.playbackTime(at: context.date) : player.elapsed)
+                : (distance < 0 ? end : line.time)
+            text.textRenderer(KaraokeRenderer(time: time, pressed: pressed, emphasis: active ? 1 : 0))
         }
     }
 
@@ -969,8 +963,20 @@ private struct KaraokeText: View {
 
 private struct KaraokeRenderer: TextRenderer {
     let time: Double
+    let pressed: Bool
+    var emphasis: CGFloat
+    var animatableData: CGFloat {
+        get { emphasis }
+        set { emphasis = newValue }
+    }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        if emphasis <= 0 || pressed {
+            var base = context
+            if !pressed { base.opacity *= 0.34 }
+            for line in layout { base.draw(line) }
+            return
+        }
         // A timed word can wrap across visual lines or split into multiple font runs.
         var wordLengths: [Int: Int] = [:]
         for line in layout {
@@ -992,20 +998,28 @@ private struct KaraokeRenderer: TextRenderer {
                 consumed[timing.index] = preceding + run.count
                 let progress = timing.word.progress(at: time)
                 let revealed = progress * Double(wordLengths[timing.index, default: run.count]) - Double(preceding)
-                draw(run, revealed: revealed, in: context)
+                draw(run, revealed: revealed, duration: timing.word.duration,
+                     wordLength: wordLengths[timing.index, default: run.count], in: context)
             }
         }
     }
 
-    private func draw(_ run: Text.Layout.Run, revealed: Double, in context: GraphicsContext) {
-        let lift = min(4.5, run.typographicBounds.ascent * 0.13)
+    private func draw(_ run: Text.Layout.Run, revealed: Double, duration: Double,
+                      wordLength: Int, in context: GraphicsContext) {
+        let ascent = run.typographicBounds.ascent
+        let secondsPerGlyph = duration / Double(wordLength)
+        let sustained = min(max((secondsPerGlyph - 0.06) / 0.2, 0), 1)
+        let lift = min(3.2, ascent * 0.10) * emphasis * CGFloat(0.32 + 0.68 * sustained)
+        let bright = 0.34 + 0.66 * emphasis
+        let dimOpacity = 0.34 + 0.07 * emphasis
         if revealed >= Double(run.count) {
             var raised = context
             raised.translateBy(x: 0, y: -lift)
+            raised.opacity *= bright
             raised.draw(run)
         } else if revealed <= 0 {
             var dim = context
-            dim.opacity *= 0.35
+            dim.opacity *= dimOpacity
             dim.draw(run)
         } else {
             let index = Int(revealed)
@@ -1013,7 +1027,9 @@ private struct KaraokeRenderer: TextRenderer {
             let direction: CGFloat = run.layoutDirection == .rightToLeft ? -1 : 1
             let start = direction > 0 ? glyph.minX : glyph.maxX
             let progress = CGFloat(revealed - Double(index))
-            let feather = min(12, max(3, glyph.width * 0.45))
+            // Size the feather from the font so it stays steady as the edge crosses letters.
+            let feather = min(22, max(8, ascent * 0.65))
+            let overlap = min(2.5, max(0, 0.22 * Double(wordLength) / max(0.01, duration) - 1))
             let edge = start + direction * (glyph.width * progress
                 + (index == 0 ? -feather / 2 * (1 - progress) : 0)
                 + (index == run.count - 1 ? feather / 2 * progress : 0))
@@ -1025,13 +1041,19 @@ private struct KaraokeRenderer: TextRenderer {
                         sung.translateBy(x: 0, y: -lift)
                         sung.draw(run[run.startIndex..<current])
                     }
-                    var singing = glyphs
-                    singing.translateBy(x: 0, y: -lift * progress * progress * (3 - 2 * progress))
-                    singing.draw(run[current])
-                    if current + 1 < run.endIndex { glyphs.draw(run[(current + 1)..<run.endIndex]) }
+                    let movingEnd = min(run.endIndex, run.startIndex + Int(ceil(revealed + overlap)))
+                    for index in current..<movingEnd {
+                        let glyphIndex = Double(index - run.startIndex)
+                        let start = max(0, glyphIndex - overlap)
+                        let liftPhase = CGFloat((revealed - start) / (glyphIndex + 1 - start))
+                        var singing = glyphs
+                        singing.translateBy(x: 0, y: -lift * liftPhase * liftPhase * (3 - 2 * liftPhase))
+                        singing.draw(run[index])
+                    }
+                    if movingEnd < run.endIndex { glyphs.draw(run[movingEnd..<run.endIndex]) }
                 }
                 layer.fill(Path(run.typographicBounds.rect.insetBy(dx: -8, dy: -8)), with: .linearGradient(
-                    Gradient(colors: [.white, .white.opacity(0.35)]),
+                    Gradient(colors: [.white.opacity(bright), .white.opacity(dimOpacity)]),
                     startPoint: CGPoint(x: edge - direction * feather / 2, y: 0),
                     endPoint: CGPoint(x: edge + direction * feather / 2, y: 0)
                 ))

@@ -84,7 +84,26 @@ private struct PlayerCardMotion: ViewModifier {
 
     func body(content: Content) -> some View {
         let phase = drag.progress ?? (player.isExpanded ? 1.0 : 0.0)
-        let radius = reduceMotion ? 0 : 15 + (screenRadius - 15) * min(phase / 0.3, 1)
+        return content.modifier(PlayerCardTransform(phase: phase, miniY: miniY,
+                                                    screenRadius: screenRadius, reduceMotion: reduceMotion))
+    }
+}
+
+private struct PlayerCardTransform: AnimatableModifier {
+    var phase: CGFloat
+    let miniY: CGFloat
+    let screenRadius: CGFloat
+    let reduceMotion: Bool
+
+    var animatableData: CGFloat {
+        get { phase }
+        set { phase = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let phase = min(max(phase, 0), 1)
+        let rounding = min(phase / 0.4, 1)
+        let radius = reduceMotion ? 0 : 15 + (screenRadius - 15) * rounding * rounding * (3 - 2 * rounding)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
             .clipShape(shape)
@@ -92,7 +111,7 @@ private struct PlayerCardMotion: ViewModifier {
                 // Use the card's shape for the shadow instead of sampling its live text and effects.
                 if !reduceMotion { shape.fill(.black.opacity(0.28 * phase)).shadow(radius: 18, y: -2) }
             }
-            .modifier(PlayerPhaseOpacity(progress: phase, start: 0, end: reduceMotion ? 1 : 0.1))
+            .opacity(playerFade(progress: phase, start: 0, end: reduceMotion ? 1 : 0.18))
             .offset(y: reduceMotion ? 0 : (1 - phase) * miniY)
     }
 }
@@ -167,9 +186,13 @@ private struct PlayerPhaseOpacity: AnimatableModifier {
     }
 
     func body(content: Content) -> some View {
-        let phase = min(max((progress - start) / (end - start), 0), 1)
-        return content.opacity(phase * phase * (3 - 2 * phase))
+        content.opacity(playerFade(progress: progress, start: start, end: end))
     }
+}
+
+private func playerFade(progress: CGFloat, start: CGFloat, end: CGFloat) -> CGFloat {
+    let phase = min(max((progress - start) / (end - start), 0), 1)
+    return phase * phase * (3 - 2 * phase)
 }
 
 struct PlayerPull {
