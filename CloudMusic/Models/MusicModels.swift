@@ -233,6 +233,7 @@ enum LyricParser {
             var pendingCue: Cue?
             var cueIndex = 0
             var handoff: (time: Double, plainCueIndex: Int?)?
+            var lastMatchedCueIndex = 0
             return lines.compactMap { line in
                 let sections = line.text.split(separator: "\n", omittingEmptySubsequences: false)
                 var sung: [Substring] = []
@@ -252,12 +253,15 @@ enum LyricParser {
                 guard !sung.isEmpty else { return nil }
                 var row = sung.count == sections.count ? line : LyricLine(time: line.time, text: sung.joined(separator: "\n"))
                 // LRC and YRC clocks can differ. Match the sung text near this timestamp.
-                let candidates = byText[Self.normalized(row.text)] ?? []
+                let candidates = (byText[Self.normalized(row.text)] ?? []).filter {
+                    ($0.cue?.index ?? 0) >= lastMatchedCueIndex
+                }
                 let nearest = candidates.min { abs($0.lyric.time - row.time) < abs($1.lyric.time - row.time) }
                 let matchedCue = nearest.flatMap { abs($0.lyric.time - row.time) < 1 ? $0.cue : nil }
                 if let rowCue {
                     activeCue = rowCue
                     handoff = (row.time, matchedCue?.index)
+                    if let matchedCue { lastMatchedCueIndex = matchedCue.index }
                 }
                 row.vocalPart = activeCue?.part
                 if rowCue == nil, let matchedCue {
@@ -266,7 +270,10 @@ enum LyricParser {
                     let isLater = handoff.map { boundary in
                         boundary.plainCueIndex.map { matchedCue.index > $0 } ?? (matchedCue.time > boundary.time)
                     } ?? true
-                    if isLater { row.vocalPart = matchedCue.part }
+                    if isLater {
+                        row.vocalPart = matchedCue.part
+                        lastMatchedCueIndex = matchedCue.index
+                    }
                 }
                 return TaggedLine(lyric: row, cue: activeCue)
             }

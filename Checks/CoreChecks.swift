@@ -108,6 +108,11 @@ struct CoreChecks {
                                                    words: unmatchedHandoffYRC, artistNames: singers)
         precondition(unmatchedHandoff.first?.text == "Hello!" && unmatchedHandoff.map(\.vocalPart) == [.second, .second, .together],
                      "A timed handoff also holds when its first row has no plain-text match")
+        let repeatedDuet = LyricParser.compose(
+            lrc: "[00:09.00](Second Singer)\n[00:10.00]Oh\n[00:10.20](First Singer)\n[00:10.30]Hey\n[00:10.80]Oh",
+            translation: nil, words: "[9500,300](9500,300,0)Oh\n[9800,500](9800,500,0)Hey\n[10300,400](10300,400,0)Oh",
+            artistNames: singers)
+        precondition(repeatedDuet.map(\.vocalPart) == [.second, .first, .first])
         let sharedTimestamp = LyricParser.compose(
             lrc: "[00:01](First Singer)\n[00:03]Your turn\n[00:03](AC/DC)\n[00:04]My answer\n[00:05](First Singer & AC/DC)\n[00:06]Together",
             translation: "[00:04.00](AC/DC)\n[00:04.25]回答\n[00:06.00](First Singer & AC/DC)\n[00:06.00]一起",
