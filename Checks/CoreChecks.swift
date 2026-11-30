@@ -87,6 +87,10 @@ struct CoreChecks {
         let fallbackDuet = LyricParser.compose(lrc: duetLRC, translation: nil,
                                                words: unmarkedYRC, artistNames: singers)
         precondition(fallbackDuet == timedDuet)
+        let unmatchedYRC = unmarkedYRC.replacingOccurrences(of: "Your turn", with: "Your turn!")
+        let unmatchedDuet = LyricParser.compose(lrc: duetLRC, translation: nil, words: unmatchedYRC, artistNames: singers)
+        precondition(unmatchedDuet.map(\.vocalPart) == [.first, nil, .together],
+                     "An inferred cue must label only rows with a plain-text match")
         let partialYRC = duetYRC.split(separator: "\n").filter { !$0.hasPrefix("[3000,100]") }.joined(separator: "\n")
         let partialDuet = LyricParser.compose(lrc: duetLRC, translation: nil,
                                               words: partialYRC, artistNames: singers)
@@ -97,6 +101,13 @@ struct CoreChecks {
                                                   words: conflictingYRC, artistNames: singers)
         precondition(conflictingDuet.map(\.vocalPart) == [.second, .second, .together],
                      "An older plain cue must not undo an explicit timed handoff")
+        let unmatchedHandoffYRC = conflictingYRC
+            .replacingOccurrences(of: "Hello (1300,300,0)(again)", with: "Hello!")
+            .replacingOccurrences(of: "[5000,100](5000,100,0)（First Singer & Second Singer）\n", with: "")
+        let unmatchedHandoff = LyricParser.compose(lrc: conflictingLRC, translation: nil,
+                                                   words: unmatchedHandoffYRC, artistNames: singers)
+        precondition(unmatchedHandoff.first?.text == "Hello!" && unmatchedHandoff.map(\.vocalPart) == [.second, .second, .together],
+                     "A timed handoff also holds when its first row has no plain-text match")
         let sharedTimestamp = LyricParser.compose(
             lrc: "[00:01](First Singer)\n[00:03]Your turn\n[00:03](AC/DC)\n[00:04]My answer\n[00:05](First Singer & AC/DC)\n[00:06]Together",
             translation: "[00:04.00](AC/DC)\n[00:04.25]回答\n[00:06.00](First Singer & AC/DC)\n[00:06.00]一起",

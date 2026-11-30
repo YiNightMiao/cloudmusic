@@ -201,9 +201,15 @@ enum LyricParser {
     }
 
     private struct Duet {
+        struct Cue {
+            let part: LyricVocalPart
+            let time: Double
+            let index: Int
+        }
+
         struct TaggedLine {
             let lyric: LyricLine
-            let cueIndex: Int
+            let cue: Cue?
         }
 
         let first: String
@@ -222,18 +228,19 @@ enum LyricParser {
         }
 
         func tagged(_ lines: [LyricLine], matching plain: [TaggedLine] = []) -> [TaggedLine] {
-            let byText = Dictionary(grouping: plain.filter { $0.cueIndex > 0 }) { Self.normalized($0.lyric.text) }
-            var part: LyricVocalPart?
-            var pendingCue: LyricVocalPart?
+            let byText = Dictionary(grouping: plain.filter { $0.cue != nil }) { Self.normalized($0.lyric.text) }
+            var activeCue: Cue?
+            var pendingCue: Cue?
             var cueIndex = 0
-            var lastUsedPlainCueIndex = 0
+            var handoff: (time: Double, plainCueIndex: Int?)?
             return lines.compactMap { line in
                 let sections = line.text.split(separator: "\n", omittingEmptySubsequences: false)
                 var sung: [Substring] = []
-                var rowCue: LyricVocalPart?
+                var rowCue: Cue?
                 for section in sections {
                     if let next = cue(String(section)) {
-                        pendingCue = next
+                        cueIndex += 1
+                        pendingCue = Cue(part: next, time: line.time, index: cueIndex)
                     } else {
                         if sung.isEmpty {
                             rowCue = pendingCue
@@ -247,18 +254,21 @@ enum LyricParser {
                 // LRC and YRC clocks can differ. Match the sung text near this timestamp.
                 let candidates = byText[Self.normalized(row.text)] ?? []
                 let nearest = candidates.min { abs($0.lyric.time - row.time) < abs($1.lyric.time - row.time) }
-                let match = nearest.flatMap { abs($0.lyric.time - row.time) < 1 ? $0 : nil }
+                let matchedCue = nearest.flatMap { abs($0.lyric.time - row.time) < 1 ? $0.cue : nil }
                 if let rowCue {
-                    part = rowCue
-                    cueIndex += 1
-                    // A plain cue already active at this timed handoff cannot undo it later.
-                    lastUsedPlainCueIndex = max(lastUsedPlainCueIndex, match?.cueIndex ?? 0)
-                } else if let match, match.cueIndex > lastUsedPlainCueIndex {
-                    part = match.lyric.vocalPart
-                    lastUsedPlainCueIndex = match.cueIndex
+                    activeCue = rowCue
+                    handoff = (row.time, matchedCue?.index)
                 }
-                row.vocalPart = part
-                return TaggedLine(lyric: row, cueIndex: cueIndex)
+                row.vocalPart = activeCue?.part
+                if rowCue == nil, let matchedCue {
+                    // A plain cue labels just this matched row. A timed handoff takes
+                    // precedence over older plain cues even without a text match at the handoff.
+                    let isLater = handoff.map { boundary in
+                        boundary.plainCueIndex.map { matchedCue.index > $0 } ?? (matchedCue.time > boundary.time)
+                    } ?? true
+                    if isLater { row.vocalPart = matchedCue.part }
+                }
+                return TaggedLine(lyric: row, cue: activeCue)
             }
         }
 
