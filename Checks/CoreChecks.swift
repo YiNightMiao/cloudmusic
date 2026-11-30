@@ -122,6 +122,27 @@ struct CoreChecks {
             artistNames: singers)
         precondition(shiftedConflict.map(\.vocalPart) == [.first, .first],
                      "A shifted clock must not let an older plain cue override a timed handoff")
+        let delayedFirstRow = LyricParser.compose(
+            lrc: "[00:01.00](First Singer)\n[00:01.35]Hello\n[00:01.50](Second Singer)\n[00:02.00]Your turn",
+            translation: nil,
+            words: "[800,100](800,100,0)（First Singer）\n[1400,200](1400,200,0)Hello!\n[1800,200](1800,200,0)Your turn",
+            artistNames: singers)
+        precondition(delayedFirstRow.map(\.vocalPart) == [.first, .second],
+                     "A plain cue after the timed marker stays eligible during the lead-in")
+        let untaggedRepeat = LyricParser.compose(
+            lrc: "[00:01.10]Oh\n[00:01.30](Second Singer)\n[00:01.90]Oh\n[00:02.20]Stay",
+            translation: nil,
+            words: "[1350,100](1350,100,0)（First Singer）\n[1450,200](1450,200,0)Oh\n[2200,200](2200,200,0)Stay",
+            artistNames: singers)
+        precondition(untaggedRepeat.map(\.vocalPart) == [.first, .first],
+                     "An untagged repeat cannot bypass the timed handoff boundary")
+        let taggedRepeat = LyricParser.compose(
+            lrc: "[00:01.00](First Singer)\n[00:01.10]Oh\n[00:01.50](Second Singer)\n[00:01.60]Oh\n[00:02.00]Your turn",
+            translation: nil,
+            words: "[800,100](800,100,0)（First Singer）\n[1400,200](1400,200,0)Oh\n[1800,200](1800,200,0)Your turn",
+            artistNames: singers)
+        precondition(taggedRepeat.map(\.vocalPart) == [.first, .second],
+                     "A repeated line cannot move the handoff past a later plain cue")
         let repeatedDuet = LyricParser.compose(
             lrc: "[00:09.00](Second Singer)\n[00:10.00]Oh\n[00:10.20](First Singer)\n[00:10.30]Hey\n[00:10.80]Oh",
             translation: nil, words: "[9500,300](9500,300,0)Oh\n[9800,500](9800,500,0)Hey\n[10300,400](10300,400,0)Oh",

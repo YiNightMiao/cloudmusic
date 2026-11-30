@@ -272,22 +272,31 @@ enum LyricParser {
             var minimumPlainCueIndex = 1
             return timed.enumerated().map { index, tagged in
                 var row = tagged.lyric
-                let cueIndex = tagged.cue?.index ?? 0
-                let startsHandoff = cueIndex != timedCueIndex
-                let candidates = byText[timedText[index]] ?? []
+                let timedCue = tagged.cue
+                let startsHandoff = timedCue.map { $0.index != timedCueIndex } ?? false
+                let text = timedText[index]
+                let candidates = byText[text] ?? []
                 let nearest = candidates.lazy.filter { startsHandoff || ($0.cue?.index ?? 0) >= minimumPlainCueIndex }.min {
                     abs($0.lyric.time - row.time) < abs($1.lyric.time - row.time)
                 }
                 let match = nearest.flatMap { abs($0.lyric.time - row.time) < matchTolerance ? $0 : nil }
-                if startsHandoff {
-                    timedCueIndex = cueIndex
+                if startsHandoff, let timedCue {
+                    timedCueIndex = timedCue.index
                     let activePlainCue: Cue?
-                    if let match {
-                        activePlainCue = match.cue
+                    if candidates.count == 1, timedCounts[text] == 1, let matchedCue = match?.cue {
+                        activePlainCue = matchedCue
                     } else {
-                        let anchor = anchors.min { abs($0.time - row.time) < abs($1.time - row.time) }
-                        let plainTime = row.time + (anchor?.offset ?? 0)
-                        activePlainCue = plain.last { ($0.cue?.time ?? .infinity) <= plainTime + 0.0005 }?.cue
+                        let anchor = anchors.min { abs($0.time - timedCue.time) < abs($1.time - timedCue.time) }
+                        let offset = anchor?.offset ?? 0
+                        let plainTime = timedCue.time + offset
+                        let cueAtMarker = plain.last { ($0.cue?.time ?? .infinity) <= plainTime + 0.0005 }?.cue
+                        // LRC can put its opening cue on the first sung row while YRC gives it a lead-in.
+                        if cueAtMarker == nil, index == 0, let opening = plain.first, let cue = opening.cue,
+                           cue.time == opening.lyric.time, cue.time <= row.time + offset + 0.0005 {
+                            activePlainCue = cue
+                        } else {
+                            activePlainCue = cueAtMarker
+                        }
                     }
                     // An explicit handoff takes precedence over the plain cue active at that point.
                     if let activePlainCue { minimumPlainCueIndex = max(minimumPlainCueIndex, activePlainCue.index + 1) }
