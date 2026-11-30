@@ -172,14 +172,14 @@ enum LyricParser {
         let duet = Duet(artistNames: artistNames)
         if let duet {
             let plain = duet.tagged(parse(lrc))
-            lines = duet.tagged(lines, matching: plain)
-            if lines.isEmpty { lines = plain }
+            lines = duet.tagged(lines, matching: plain).map(\.lyric)
+            if lines.isEmpty { lines = plain.map(\.lyric) }
         } else if lines.isEmpty {
             lines = parse(lrc)
         }
         guard !lines.isEmpty else { return [] }
         let translationLines = parse(translation ?? "")
-        let translated = (duet?.tagged(translationLines) ?? translationLines).filter {
+        let translated = (duet?.tagged(translationLines).map(\.lyric) ?? translationLines).filter {
             let text = $0.text.trimmingCharacters(in: .whitespaces)
             return !text.isEmpty && text != "//"
         }
@@ -201,6 +201,11 @@ enum LyricParser {
     }
 
     private struct Duet {
+        struct TaggedLine {
+            let lyric: LyricLine
+            let cueIndex: Int
+        }
+
         let first: String
         let second: String
 
@@ -216,10 +221,12 @@ enum LyricParser {
                 .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         }
 
-        func tagged(_ lines: [LyricLine], matching plain: [LyricLine] = []) -> [LyricLine] {
-            let byText = Dictionary(grouping: plain.filter { $0.vocalPart != nil }) { Self.normalized($0.text) }
+        func tagged(_ lines: [LyricLine], matching plain: [TaggedLine] = []) -> [TaggedLine] {
+            let byText = Dictionary(grouping: plain.filter { $0.cueIndex > 0 }) { Self.normalized($0.lyric.text) }
             var part: LyricVocalPart?
             var pendingCue: LyricVocalPart?
+            var cueIndex = 0
+            var lastUsedPlainCueIndex = 0
             return lines.compactMap { line in
                 let sections = line.text.split(separator: "\n", omittingEmptySubsequences: false)
                 var sung: [Substring] = []
@@ -237,18 +244,21 @@ enum LyricParser {
                 }
                 guard !sung.isEmpty else { return nil }
                 var row = sung.count == sections.count ? line : LyricLine(time: line.time, text: sung.joined(separator: "\n"))
+                // LRC and YRC clocks can differ. Match the sung text near this timestamp.
+                let candidates = byText[Self.normalized(row.text)] ?? []
+                let nearest = candidates.min { abs($0.lyric.time - row.time) < abs($1.lyric.time - row.time) }
+                let match = nearest.flatMap { abs($0.lyric.time - row.time) < 1 ? $0 : nil }
                 if let rowCue {
                     part = rowCue
-                } else if !byText.isEmpty {
-                    // LRC and YRC clocks can differ. Match the sung text near this timestamp.
-                    let candidates = byText[Self.normalized(row.text)] ?? []
-                    if let nearest = candidates.min(by: { abs($0.time - row.time) < abs($1.time - row.time) }),
-                       abs(nearest.time - row.time) < 1 {
-                        part = nearest.vocalPart
-                    }
+                    cueIndex += 1
+                    // A plain cue already active at this timed handoff cannot undo it later.
+                    lastUsedPlainCueIndex = max(lastUsedPlainCueIndex, match?.cueIndex ?? 0)
+                } else if let match, match.cueIndex > lastUsedPlainCueIndex {
+                    part = match.lyric.vocalPart
+                    lastUsedPlainCueIndex = match.cueIndex
                 }
                 row.vocalPart = part
-                return row
+                return TaggedLine(lyric: row, cueIndex: cueIndex)
             }
         }
 

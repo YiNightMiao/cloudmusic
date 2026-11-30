@@ -91,6 +91,12 @@ struct CoreChecks {
         let partialDuet = LyricParser.compose(lrc: duetLRC, translation: nil,
                                               words: partialYRC, artistNames: singers)
         precondition(partialDuet == timedDuet)
+        let conflictingYRC = partialYRC.replacingOccurrences(of: "（First Singer）", with: "（Second Singer）")
+        let conflictingLRC = duetLRC.replacingOccurrences(of: "[00:03.00](Second Singer)\n", with: "")
+        let conflictingDuet = LyricParser.compose(lrc: conflictingLRC, translation: nil,
+                                                  words: conflictingYRC, artistNames: singers)
+        precondition(conflictingDuet.map(\.vocalPart) == [.second, .second, .together],
+                     "An older plain cue must not undo an explicit timed handoff")
         let sharedTimestamp = LyricParser.compose(
             lrc: "[00:01](First Singer)\n[00:03]Your turn\n[00:03](AC/DC)\n[00:04]My answer\n[00:05](First Singer & AC/DC)\n[00:06]Together",
             translation: "[00:04.00](AC/DC)\n[00:04.25]回答\n[00:06.00](First Singer & AC/DC)\n[00:06.00]一起",
