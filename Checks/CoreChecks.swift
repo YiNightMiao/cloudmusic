@@ -87,6 +87,17 @@ struct CoreChecks {
         let fallbackDuet = LyricParser.compose(lrc: duetLRC, translation: nil,
                                                words: unmarkedYRC, artistNames: singers)
         precondition(fallbackDuet == timedDuet)
+        let partialYRC = duetYRC.split(separator: "\n").filter { !$0.hasPrefix("[3000,100]") }.joined(separator: "\n")
+        let partialDuet = LyricParser.compose(lrc: duetLRC, translation: nil,
+                                              words: partialYRC, artistNames: singers)
+        precondition(partialDuet == timedDuet)
+        let sharedTimestamp = LyricParser.compose(
+            lrc: "[00:01](First Singer)\n[00:03]Your turn\n[00:03](AC/DC)\n[00:04]My answer\n[00:05](First Singer & AC/DC)\n[00:06]Together",
+            translation: "[00:04.00](AC/DC)\n[00:04.25]回答\n[00:06.00](First Singer & AC/DC)\n[00:06.00]一起",
+            words: nil, artistNames: ["First Singer", "AC/DC"])
+        precondition(sharedTimestamp.map(\.text) == ["Your turn", "My answer", "Together"])
+        precondition(sharedTimestamp.map(\.vocalPart) == [.first, .second, .together])
+        precondition(sharedTimestamp.map(\.translation) == [nil, "回答", "一起"])
         let unmarked = LyricParser.compose(lrc: "[00:01](Again)\n[00:02]Your turn", translation: nil,
                                           words: nil, artistNames: singers)
         precondition(unmarked.count == 2 && unmarked.allSatisfy { $0.vocalPart == nil })

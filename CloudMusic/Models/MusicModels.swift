@@ -170,30 +170,16 @@ enum LyricParser {
     static func compose(lrc: String, translation: String?, words: String?, artistNames: [String] = []) -> [LyricLine] {
         var lines = parseWords(words ?? "")
         let duet = Duet(artistNames: artistNames)
-        if lines.isEmpty {
-            let plain = parse(lrc)
-            lines = duet?.tagged(plain) ?? plain
-        } else if let duet {
-            lines = duet.tagged(lines)
-            if lines.isEmpty {
-                lines = duet.tagged(parse(lrc))
-            } else if !lines.contains(where: { $0.vocalPart != nil }) {
-                // The LRC and YRC may use slightly different clocks. Transfer a part
-                // only if both tracks identify the same sung line near this timestamp.
-                let plain = duet.tagged(parse(lrc))
-                let tagged = Dictionary(grouping: plain.filter { $0.vocalPart != nil }) { Duet.normalized($0.text) }
-                for index in lines.indices {
-                    let time = lines[index].time
-                    let candidates = tagged[Duet.normalized(lines[index].text)] ?? []
-                    if let nearest = candidates.min(by: { abs($0.time - time) < abs($1.time - time) }),
-                       abs(nearest.time - time) < 1 {
-                        lines[index].vocalPart = nearest.vocalPart
-                    }
-                }
-            }
+        if let duet {
+            let plain = duet.tagged(parse(lrc))
+            lines = duet.tagged(lines, matching: plain)
+            if lines.isEmpty { lines = plain }
+        } else if lines.isEmpty {
+            lines = parse(lrc)
         }
         guard !lines.isEmpty else { return [] }
-        let translated = parse(translation ?? "").filter {
+        let translationLines = parse(translation ?? "")
+        let translated = (duet?.tagged(translationLines) ?? translationLines).filter {
             let text = $0.text.trimmingCharacters(in: .whitespaces)
             return !text.isEmpty && text != "//"
         }
@@ -230,16 +216,36 @@ enum LyricParser {
                 .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         }
 
-        func tagged(_ lines: [LyricLine]) -> [LyricLine] {
+        func tagged(_ lines: [LyricLine], matching plain: [LyricLine] = []) -> [LyricLine] {
+            let byText = Dictionary(grouping: plain.filter { $0.vocalPart != nil }) { Self.normalized($0.text) }
             var part: LyricVocalPart?
+            var pendingCue: LyricVocalPart?
             return lines.compactMap { line in
-                var row = line
-                // LRC may merge a cue and its sung line when their timestamps match.
-                let sections = line.text.split(separator: "\n", maxSplits: 1)
-                if let label = sections.first, let next = cue(String(label)) {
-                    part = next
-                    guard sections.count > 1 else { return nil }
-                    row = LyricLine(time: line.time, text: String(sections[1]))
+                let sections = line.text.split(separator: "\n", omittingEmptySubsequences: false)
+                var sung: [Substring] = []
+                var rowCue: LyricVocalPart?
+                for section in sections {
+                    if let next = cue(String(section)) {
+                        pendingCue = next
+                    } else {
+                        if sung.isEmpty {
+                            rowCue = pendingCue
+                            pendingCue = nil
+                        }
+                        sung.append(section)
+                    }
+                }
+                guard !sung.isEmpty else { return nil }
+                var row = sung.count == sections.count ? line : LyricLine(time: line.time, text: sung.joined(separator: "\n"))
+                if let rowCue {
+                    part = rowCue
+                } else if !byText.isEmpty {
+                    // LRC and YRC clocks can differ. Match the sung text near this timestamp.
+                    let candidates = byText[Self.normalized(row.text)] ?? []
+                    if let nearest = candidates.min(by: { abs($0.time - row.time) < abs($1.time - row.time) }),
+                       abs(nearest.time - row.time) < 1 {
+                        part = nearest.vocalPart
+                    }
                 }
                 row.vocalPart = part
                 return row
@@ -253,10 +259,13 @@ enum LyricParser {
             let name = String(label.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
             if name == first { return .first }
             if name == second { return .second }
-            let names = name.split(whereSeparator: { "&+/、".contains($0) }).map {
-                $0.trimmingCharacters(in: .whitespaces)
+            let shared = name.indices.contains { index in
+                guard "&+/、".contains(name[index]) else { return false }
+                let left = name[..<index].trimmingCharacters(in: .whitespaces)
+                let right = name[name.index(after: index)...].trimmingCharacters(in: .whitespaces)
+                return (left == first && right == second) || (left == second && right == first)
             }
-            return names.count == 2 && Set(names) == Set([first, second]) ? .together : nil
+            return shared ? .together : nil
         }
     }
 
