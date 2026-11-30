@@ -1,14 +1,14 @@
 import SwiftUI
 
 enum MusicTab: String, CaseIterable, Identifiable {
-    case listen = "现在就听"
+    case listen = "主页"
     case discover = "发现"
     case library = "资料库"
     case search = "搜索"
     var id: String { rawValue }
     var symbol: String {
         switch self {
-        case .listen: "play.circle.fill"
+        case .listen: "house.fill"
         case .discover: "square.grid.2x2.fill"
         case .library: "music.note.house.fill"
         case .search: "magnifyingglass"
@@ -24,12 +24,11 @@ struct RootView: View {
     @Namespace private var playlistTransition
     @State private var selection: MusicTab = .listen
     @State private var columns: NavigationSplitViewVisibility = .all
-    @State private var dragProgress: CGFloat?
+    @State private var playerDrag = PlayerDrag()
     @State private var songDetails: SongDetails?
 
-    private var playerProgress: CGFloat { dragProgress ?? (player.isExpanded ? 1 : 0) }
     private var settleAnimation: Animation {
-        reduceMotion ? .easeOut(duration: 0.16) : .spring(duration: 0.48, bounce: 0.06)
+        reduceMotion ? .easeOut(duration: 0.16) : .spring(duration: 0.5, bounce: 0)
     }
 
     var body: some View {
@@ -45,6 +44,23 @@ struct RootView: View {
                         content(for: selection, height: height).id(selection)
                     }
                     .navigationSplitViewStyle(.balanced)
+                } else if #available(iOS 26.0, *) {
+                    TabView(selection: $selection) {
+                        ForEach([MusicTab.listen, .discover, .library]) { tab in
+                            Tab(tab.rawValue, systemImage: tab.symbol, value: tab) {
+                                content(for: tab, height: height, miniInset: false)
+                            }
+                        }
+                        Tab(value: MusicTab.search, role: .search) {
+                            content(for: .search, height: height, miniInset: false)
+                        }
+                    }
+                    .tabBarMinimizeBehavior(.onScrollDown)
+                    .tabViewBottomAccessory {
+                        AccessoryMiniPlayer(onPull: { updatePull($0, opening: true, height: height) },
+                                            onPullEnded: { endPull($0, opening: true, height: height) },
+                                            onPullCancelled: cancelPull)
+                    }
                 } else {
                     TabView(selection: $selection) {
                         ForEach(MusicTab.allCases) { tab in
@@ -55,23 +71,13 @@ struct RootView: View {
                     }
                 }
             }
-            .overlay {
-                Color.black.opacity(reduceMotion ? 0 : 0.32 * min(max(playerProgress, 0), 1))
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
-            .mask {
-                RoundedRectangle(cornerRadius: reduceMotion ? 0 : 40 * min(max(playerProgress, 0) * 4, 1),
-                                 style: .continuous)
-                    .ignoresSafeArea()
-            }
-            .scaleEffect(reduceMotion ? 1 : 1 - 0.065 * min(max(playerProgress, 0), 1))
+            .modifier(PlayerUnderlayMotion())
             .background(Color.black.ignoresSafeArea())
             .allowsHitTesting(!player.isExpanded)
             .accessibilityHidden(player.isExpanded)
-            .overlayPreferenceValue(MiniPlayerFrames.self) { frames in
+            .overlayPreferenceValue(MiniPlayerFrame.self) { frame in
                 if let song = player.song {
-                    PlayerPresentation(song: song, progress: playerProgress, frames: frames,
+                    PlayerPresentation(song: song, miniFrame: frame,
                                        onCollapse: { settle(expanded: false) },
                                        onPull: { updatePull($0, opening: false, height: height) },
                                        onPullEnded: { endPull($0, opening: false, height: height) },
@@ -79,10 +85,13 @@ struct RootView: View {
                 }
             }
         }
-        .animation(settleAnimation, value: player.isExpanded)
+        .environment(playerDrag)
+        .transaction(value: player.isExpanded) { transaction in
+            if transaction.animation == nil { transaction.animation = settleAnimation }
+        }
         .environment(\.showSongDetails) { songDetails = $0 }
         .onChange(of: player.song == nil) {
-            if player.song == nil { dragProgress = nil }
+            if player.song == nil { playerDrag.progress = nil }
         }
         .sheet(isPresented: $library.showSettings) {
             SettingsView().presentationDetents([.large])
@@ -92,7 +101,7 @@ struct RootView: View {
         }
     }
 
-    private func content(for tab: MusicTab, height: CGFloat) -> some View {
+    private func content(for tab: MusicTab, height: CGFloat, miniInset: Bool = true) -> some View {
         let transition = PlaylistTransition(namespace: playlistTransition, tab: tab)
         return NavigationStack {
             Group {
@@ -108,7 +117,11 @@ struct RootView: View {
                 if reduceMotion {
                     PlaylistDetailView(playlist: playlist)
                 } else {
+                    // A zoomed destination covers the stack's own inset, so it carries its own mini player.
                     PlaylistDetailView(playlist: playlist)
+                        .safeAreaInset(edge: .bottom, spacing: 6) {
+                            miniPlayer(tab: tab, height: height, enabled: miniInset)
+                        }
                         .navigationTransition(.zoom(sourceID: transition.sourceID(playlist), in: transition.namespace))
                 }
             }
@@ -122,22 +135,27 @@ struct RootView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 6) {
-            if player.song != nil {
-                MiniPlayerView(tracksGeometry: tab == selection, progress: playerProgress,
-                               onPull: { updatePull($0, opening: true, height: height) },
-                               onPullEnded: { endPull($0, opening: true, height: height) },
-                               onPullCancelled: cancelPull)
-                    .padding(.horizontal, 12)
-            }
+            miniPlayer(tab: tab, height: height, enabled: miniInset)
+        }
+    }
+
+    @ViewBuilder
+    private func miniPlayer(tab: MusicTab, height: CGFloat, enabled: Bool) -> some View {
+        if enabled, player.song != nil {
+            MiniPlayerView(tracksGeometry: tab == selection,
+                           onPull: { updatePull($0, opening: true, height: height) },
+                           onPullEnded: { endPull($0, opening: true, height: height) },
+                           onPullCancelled: cancelPull)
+                .padding(.horizontal, sizeClass == .compact ? 20 : 12)
         }
     }
 
     private func updatePull(_ value: DragGesture.Value, opening: Bool, height: CGFloat) {
         guard !reduceMotion else { return }
         let distance = value.translation.height * (opening ? -1 : 1)
-        guard dragProgress != nil || distance > abs(value.translation.width) * 1.15 else { return }
+        guard playerDrag.progress != nil || distance > abs(value.translation.width) * 1.15 else { return }
         let motion = min(max(distance / max(220, height * 0.9), 0), 1)
-        dragProgress = opening ? motion : 1 - motion
+        playerDrag.progress = opening ? motion : 1 - motion
     }
 
     private func endPull(_ value: DragGesture.Value, opening: Bool, height: CGFloat) {
@@ -145,10 +163,19 @@ struct RootView: View {
         let distance = value.translation.height * direction
         let projected = value.predictedEndTranslation.height * direction
         let threshold = min(155, height * 0.21)
-        if distance > abs(value.translation.width)
-            && (distance > threshold || (distance > 20 && projected > threshold * 0.88)) {
+        let commits = distance > abs(value.translation.width)
+            && (distance > threshold || (distance > 20 && projected > threshold * 0.88))
+        if let progress = playerDrag.progress, !reduceMotion {
+            let expanded = commits ? opening : player.isExpanded
+            let remaining = (progress - (expanded ? 1 : 0)) * max(220, height * 0.9)
+            let direction: CGFloat = expanded ? -1 : 1
+            let velocity = value.velocity.height * direction / max(abs(remaining), 56)
+            let animation = Animation.interpolatingSpring(duration: commits ? 0.52 : 0.45, bounce: 0,
+                                                          initialVelocity: min(max(velocity, -1.1), 2.6))
+            settle(expanded: expanded, animation: animation)
+        } else if commits {
             settle(expanded: opening)
-        } else if opening, dragProgress == nil,
+        } else if opening,
                   abs(value.translation.width) > max(45, abs(value.translation.height) * 1.25) {
             if value.translation.width < 0 { player.next() }
             else { player.previous() }
@@ -158,12 +185,12 @@ struct RootView: View {
     }
 
     private func cancelPull() {
-        if dragProgress != nil { settle(expanded: player.isExpanded) }
+        if playerDrag.progress != nil { settle(expanded: player.isExpanded) }
     }
 
-    private func settle(expanded: Bool) {
-        withAnimation(settleAnimation) {
-            dragProgress = nil
+    private func settle(expanded: Bool, animation: Animation? = nil) {
+        withAnimation(animation ?? settleAnimation) {
+            playerDrag.progress = nil
             player.isExpanded = expanded
         }
     }

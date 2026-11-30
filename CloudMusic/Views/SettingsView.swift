@@ -103,6 +103,8 @@ struct QRLoginView: View {
     @State private var status = "正在生成二维码…"
     @State private var refresh = UUID()
     @State private var error: String?
+    @State private var isActive = false
+    @State private var isSavingLogin = false
 
     var body: some View {
         NavigationStack {
@@ -118,17 +120,19 @@ struct QRLoginView: View {
                 .frame(width: 240, height: 240)
                 .accessibilityLabel("网易云音乐登录二维码")
                 Text(status).font(.headline).multilineTextAlignment(.center)
-                Text("使用另一台设备上的网易云音乐 App 扫码，并确认登录。\n同一台设备可使用短信验证码登录。")
+                Text("用网易云音乐 App 扫码并确认。本机可先截图，在网易云「扫一扫」中从相册选取，然后切回云间。")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 if let error { Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center) }
                 Button("刷新二维码") { refresh = UUID() }
+                    .disabled(isSavingLogin)
                 Spacer()
             }
             .padding(28).frame(maxWidth: .infinity)
             .navigationTitle("扫码登录").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
-            .task(id: QRTaskKey(refresh: refresh, active: scenePhase == .active)) {
-                guard scenePhase == .active else { return }
+            .onChange(of: scenePhase, initial: true) { _, phase in isActive = phase == .active }
+            // App switching is part of scanning on the same device. Keep polling the same key.
+            .task(id: QRTaskKey(refresh: refresh, connection: library.connectionID)) {
                 await login()
             }
         }
@@ -141,6 +145,7 @@ struct QRLoginView: View {
         error = nil
         status = "正在生成二维码…"
         do {
+            try await waitUntilActive()
             let key: QRKeyResponse = try await api.request("login/qr/key")
             let result: QRCreateResponse = try await api.request("login/qr/create", parameters: ["key": key.data.unikey])
             let filter = CIFilter.qrCodeGenerator()
@@ -150,28 +155,35 @@ struct QRLoginView: View {
                 image = UIImage(cgImage: cgImage)
             }
             status = "等待扫码"
-            for _ in 0..<90 {
-                try await Task.sleep(for: .seconds(2))
-                let check: QRCheckResponse = try await api.request("login/qr/check", parameters: ["key": key.data.unikey, "noCookie": "true"])
-                switch check.code {
-                case 800: status = "二维码已过期，请刷新"; return
-                case 801: status = "等待扫码"
-                case 802: status = "已扫码，请在网易云音乐中确认"
-                case 803:
-                    guard let cookie = check.cookie, !cookie.isEmpty else { throw MusicError.message("未收到登录凭证，请刷新二维码。") }
-                    try await library.authorize(cookie: cookie, connection: connection)
-                    dismiss()
-                    return
-                default: throw MusicError.message(check.message ?? "扫码登录暂时不可用，请稍后再试。")
+            let cookie = try await api.waitForQRConfirmation(key: key.data.unikey, waitUntilActive: waitUntilActive) { progress in
+                switch progress {
+                case .waitingForScan: status = "等待扫码"
+                case .waitingForApproval: status = "已扫码，请在网易云音乐中确认"
+                case .reconnecting: status = "正在重新连接网易云音乐…"
                 }
             }
-            status = "二维码已过期，请刷新"
-        } catch is CancellationError { return }
-        catch { self.error = error.localizedDescription; status = "暂时无法登录" }
+            guard let cookie else { status = "二维码已过期，请刷新"; return }
+            try await waitUntilActive()
+            isSavingLogin = true
+            defer { isSavingLogin = false }
+            status = "正在保存登录状态…"
+            try await library.authorize(cookie: cookie, connection: connection)
+            try await waitUntilActive()
+            dismiss()
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError) else { return }
+            self.error = error.localizedDescription
+            status = "暂时无法登录"
+        }
+    }
+
+    private func waitUntilActive() async throws {
+        while !isActive { try await Task.sleep(for: .milliseconds(250)) }
+        try Task.checkCancellation()
     }
 }
 
-private struct QRTaskKey: Equatable { let refresh: UUID; let active: Bool }
+private struct QRTaskKey: Equatable { let refresh: UUID; let connection: UUID }
 
 struct SMSLoginView: View {
     @Environment(MusicLibrary.self) private var library

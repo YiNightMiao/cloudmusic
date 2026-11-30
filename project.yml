@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.miao
   deploymentTarget:
     iOS: "18.0"
+    watchOS: "11.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -10,19 +11,41 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: "18.0"
     SUPPORTS_MACCATALYST: NO
     DEVELOPMENT_TEAM: ""
+    APP_BUNDLE_ID: com.miao.cloudmusic
 targets:
   CloudMusic:
     type: application
     platform: iOS
     sources:
       - CloudMusic
+    dependencies:
+      - target: CloudMusicWatch
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.miao.cloudmusic
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: CloudMusic/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "0.3.6"
-        CURRENT_PROJECT_VERSION: "9"
+        MARKETING_VERSION: "0.4.8"
+        CURRENT_PROJECT_VERSION: "29"
     scheme:
       gatherCoverageData: false
+  CloudMusicWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - CloudMusicWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).watchkitapp
+        PRODUCT_NAME: CloudMusicWatch
+        TARGETED_DEVICE_FAMILY: "4"
+        WATCHOS_DEPLOYMENT_TARGET: "11.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 云间
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(APP_BUNDLE_ID)
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+        MARKETING_VERSION: "0.4.8"
+        CURRENT_PROJECT_VERSION: "29"
