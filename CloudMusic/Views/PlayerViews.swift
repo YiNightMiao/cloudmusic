@@ -184,7 +184,7 @@ struct NowPlayingView: View {
                             .frame(width: column)
 
                             if panel != .artwork {
-                                panelContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+                                panelContent().frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
                         .frame(maxWidth: 1260)
@@ -200,7 +200,7 @@ struct NowPlayingView: View {
                             } else {
                                 playback(song, compact: true, artworkInHeader: true)
                                     .frame(width: leftWidth, alignment: .center)
-                                panelContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+                                panelContent().frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
                         .frame(maxWidth: 1260)
@@ -219,7 +219,7 @@ struct NowPlayingView: View {
                                     coverSlot(song, inset: 10)
                                         .transition(.opacity)
                                 } else {
-                                    panelContent
+                                    panelContent(controlsHidden: controlsHidden, seekAvailableAt: lyricSeekAvailableAt)
                                 }
                             }
                             .frame(maxHeight: .infinity)
@@ -455,10 +455,10 @@ struct NowPlayingView: View {
         .accessibilityAddTraits(panel == item ? .isSelected : [])
     }
 
-    private var panelContent: some View {
+    private func panelContent(controlsHidden: Bool = false, seekAvailableAt: Date = .distantPast) -> some View {
         ZStack {
             if panel == .lyrics {
-                LyricsView(controlsHidden: controlsHidden, seekAvailableAt: lyricSeekAvailableAt)
+                LyricsView(controlsHidden: controlsHidden, seekAvailableAt: seekAvailableAt)
                     .id(player.song?.id)
                     .environment(\.playerPull, PlayerPull(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
                     .transition(panelTransition(edge: .leading))
