@@ -164,6 +164,13 @@ struct CoreChecks {
             artistNames: singers)
         precondition(timedOnlyOpener.map(\.vocalPart) == [.first, .second, .second, .second],
                      "A timed-only opener must leave the next matched line's singer cue eligible")
+        let repeatedOpener = LyricParser.compose(
+            lrc: "[00:00.95](Second Singer)\n[00:01.00]Oh\n[00:01.50]Stay",
+            translation: nil,
+            words: "[900,100](900,100,0)（First Singer）\n[1000,200](1000,200,0)Oh\n[1400,100](1400,100,0)Oh\n[1500,200](1500,200,0)Stay",
+            artistNames: singers)
+        precondition(repeatedOpener.map(\.vocalPart) == [.first, .first, .first],
+                     "A later repeat cannot displace the best match on the timed opener")
         let repeatedDuet = LyricParser.compose(
             lrc: "[00:09.00](Second Singer)\n[00:10.00]Oh\n[00:10.20](First Singer)\n[00:10.30]Hey\n[00:10.80]Oh",
             translation: nil, words: "[9500,300](9500,300,0)Oh\n[9800,500](9800,500,0)Hey\n[10300,400](10300,400,0)Oh",
