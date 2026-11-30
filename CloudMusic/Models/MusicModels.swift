@@ -283,16 +283,17 @@ enum LyricParser {
                 if startsHandoff, let timedCue {
                     timedCueIndex = timedCue.index
                     let activePlainCue: Cue?
-                    if candidates.count == 1, timedCounts[text] == 1, let matchedCue = match?.cue {
-                        activePlainCue = matchedCue
+                    if candidates.count == 1, timedCounts[text] == 1, let match {
+                        // The matched row preserves the order of plain cues that share a timestamp.
+                        activePlainCue = match.cue
                     } else {
                         let anchor = anchors.min { abs($0.time - timedCue.time) < abs($1.time - timedCue.time) }
                         let offset = anchor?.offset ?? 0
                         let plainTime = timedCue.time + offset
                         let cueAtMarker = plain.last { ($0.cue?.time ?? .infinity) <= plainTime + 0.0005 }?.cue
-                        // LRC can put its opening cue on the first sung row while YRC gives it a lead-in.
+                        // The opening plain row can have its own lead-in before the first sung timed row.
                         if cueAtMarker == nil, index == 0, let opening = plain.first, let cue = opening.cue,
-                           cue.time == opening.lyric.time, cue.time <= row.time + offset + 0.0005 {
+                           opening.lyric.time <= row.time + offset + 0.0005 {
                             activePlainCue = cue
                         } else {
                             activePlainCue = cueAtMarker

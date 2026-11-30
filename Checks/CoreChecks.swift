@@ -143,6 +143,20 @@ struct CoreChecks {
             artistNames: singers)
         precondition(taggedRepeat.map(\.vocalPart) == [.first, .second],
                      "A repeated line cannot move the handoff past a later plain cue")
+        let sharedOpeningTimestamp = LyricParser.compose(
+            lrc: "[00:01.00]Hello\n[00:01.00](Second Singer)\n[00:02.00]Stay",
+            translation: nil,
+            words: "[1000,100](1000,100,0)（First Singer）\n[1000,200](1000,200,0)Hello\n[2000,200](2000,200,0)Stay",
+            artistNames: singers)
+        precondition(sharedOpeningTimestamp.map(\.vocalPart) == [.first, .second],
+                     "A unique match retains the source order of cues at the same timestamp")
+        let standaloneOpeningCue = LyricParser.compose(
+            lrc: "[00:00.95](First Singer)\n[00:01.00]Hello\n[00:02.00]Stay",
+            translation: nil,
+            words: "[900,100](900,100,0)（Second Singer）\n[1100,200](1100,200,0)Hello!\n[2000,200](2000,200,0)Stay",
+            artistNames: singers)
+        precondition(standaloneOpeningCue.map(\.vocalPart) == [.second, .second],
+                     "A standalone plain opening cue cannot undo the timed opening cue")
         let repeatedDuet = LyricParser.compose(
             lrc: "[00:09.00](Second Singer)\n[00:10.00]Oh\n[00:10.20](First Singer)\n[00:10.30]Hey\n[00:10.80]Oh",
             translation: nil, words: "[9500,300](9500,300,0)Oh\n[9800,500](9800,500,0)Hey\n[10300,400](10300,400,0)Oh",
