@@ -153,6 +153,7 @@ struct NowPlayingView: View {
     @Namespace private var coverTransition
     @State private var panel = Panel.artwork
     @State private var controlsHidden = false
+    @State private var lyricSeekAvailableAt = Date.distantPast
     @AppStorage("showsLyricTranslation") private var showsTranslation = true
     @State private var activity = 0
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -223,7 +224,6 @@ struct NowPlayingView: View {
                             }
                             .frame(maxHeight: .infinity)
                             .simultaneousGesture(DragGesture(minimumDistance: 0)
-                                .onChanged { _ in if controlsHidden && !drag.isActive { revealControls() } }
                                 .onEnded { _ in if player.isExpanded && !drag.isActive { revealControls() } })
                             if !(controlsHidden && panel == .lyrics) {
                                 playback(song, compact: size.height < 650, artworkInHeader: false, phone: true,
@@ -237,7 +237,9 @@ struct NowPlayingView: View {
                                   !UIAccessibility.isAssistiveTouchRunning else { return }
                             try? await Task.sleep(for: .seconds(4))
                             guard !Task.isCancelled, !drag.isActive else { return }
-                            withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.45)) { controlsHidden = true }
+                            let duration = reduceMotion ? 0.15 : 0.45
+                            lyricSeekAvailableAt = .now.addingTimeInterval(duration)
+                            withAnimation(.easeInOut(duration: duration)) { controlsHidden = true }
                         }
                         .onChange(of: player.isPlaying) { if !player.isPlaying { revealControls() } }
                         .onChange(of: voiceOver || switchControl) { revealControls() }
@@ -263,7 +265,9 @@ struct NowPlayingView: View {
     private func revealControls() {
         activity += 1
         guard controlsHidden else { return }
-        withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.3)) { controlsHidden = false }
+        let duration = reduceMotion ? 0.15 : 0.3
+        lyricSeekAvailableAt = .now.addingTimeInterval(duration)
+        withAnimation(.easeInOut(duration: duration)) { controlsHidden = false }
     }
 
     private func grabber(compact: Bool, isPad: Bool) -> some View {
@@ -454,7 +458,8 @@ struct NowPlayingView: View {
     private var panelContent: some View {
         ZStack {
             if panel == .lyrics {
-                LyricsView()
+                LyricsView(controlsHidden: controlsHidden, seekAvailableAt: lyricSeekAvailableAt)
+                    .id(player.song?.id)
                     .environment(\.playerPull, PlayerPull(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
                     .transition(panelTransition(edge: .leading))
             } else if panel == .queue {
@@ -605,6 +610,8 @@ private struct QueueView: View {
 }
 
 struct LyricsView: View {
+    var controlsHidden = false
+    var seekAvailableAt = Date.distantPast
     @Environment(MusicPlayer.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("showsLyricTranslation") private var showsTranslation = true
@@ -615,6 +622,7 @@ struct LyricsView: View {
     @State private var resumeToken = 0
     @State private var pressedIndex: Int?
     @State private var pullingPlayer = false
+    @State private var canSeekAtTouchStart: Bool?
     @GestureState private var trackingDrag = false
     @Environment(\.playerPull) private var playerPull
 
@@ -650,7 +658,7 @@ struct LyricsView: View {
                 let contentBottom = lastTop + (heights[player.lyrics.count - 1] ?? 56)
                 // Short viewports must still be able to reveal the whole of a tall final row.
                 let lower = min(anchor - lastTop, geometry.size.height - contentBottom - 24)
-                let measured = heights.count == player.lyrics.count
+                let measured = player.lyrics.indices.allSatisfy { heights[$0] != nil }
                 let fontSize: CGFloat = geometry.size.width < 500 ? 33 : 36
 
                 VStack(alignment: .leading, spacing: spacing) {
@@ -712,8 +720,13 @@ struct LyricsView: View {
                 .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .updating($trackingDrag) { _, tracking, _ in tracking = true }
                     .onChanged { value in
+                        if canSeekAtTouchStart == nil {
+                            // Wake taps and taps during the control transition must not select a moving row.
+                            canSeekAtTouchStart = !controlsHidden && Date.now >= seekAvailableAt
+                        }
                         let moved = abs(value.translation.height) > 8 || abs(value.translation.width) > 8
                         if dragBase == nil && !moved {
+                            guard canSeekAtTouchStart == true else { return }
                             if pressedIndex == nil {
                                 let y = value.startLocation.y - geometry.frame(in: .global).minY
                                 pressedIndex = lineIndex(at: y, tops: tops, offset: offset)
@@ -739,13 +752,17 @@ struct LyricsView: View {
                         manualOffset = rubberBand(dragBase! + value.translation.height, lower: lower, upper: anchor)
                     }
                     .onEnded { value in
+                        defer { canSeekAtTouchStart = nil }
                         if pullingPlayer {
                             pullingPlayer = false
                             playerPull?.ended(value)
                             return
                         }
                         guard dragBase != nil else {
-                            if let index = pressedIndex { jump(to: player.lyrics[index].time) }
+                            if canSeekAtTouchStart == true, !controlsHidden, Date.now >= seekAvailableAt,
+                               let index = pressedIndex {
+                                jump(to: player.lyrics[index].time)
+                            }
                             pressedIndex = nil
                             return
                         }
@@ -757,6 +774,7 @@ struct LyricsView: View {
                     })
                 .onChange(of: trackingDrag) { _, tracking in
                     guard !tracking else { return }
+                    canSeekAtTouchStart = nil
                     if pullingPlayer {
                         pullingPlayer = false
                         playerPull?.cancelled()
@@ -800,7 +818,6 @@ struct LyricsView: View {
                 guard !Task.isCancelled, dragBase == nil else { return }
                 resume()
             }
-            .id(player.song?.id)
         }
     }
 
