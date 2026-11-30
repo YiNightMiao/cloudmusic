@@ -58,6 +58,9 @@ struct APIClient: Sendable {
             throw MusicError.message("登录已过期，请重新登录网易云账号。")
         }
         if code == -462 || code == 460 {
+            if path == "playlist/subscribe", baseURL == nil {
+                throw MusicError.message("网易云要求安全验证。")
+            }
             throw MusicError.message("网易云要求安全验证，请稍后重试或试试另一种登录方式。")
         }
         if !(200...299).contains(result.status) || (code >= 400 && !(800...803).contains(code)) || code < 0 {
