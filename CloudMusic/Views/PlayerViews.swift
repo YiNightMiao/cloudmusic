@@ -662,6 +662,8 @@ struct LyricsView: View {
                         let rowTop = tops[index] + offset
                         let rowBottom = rowTop + (heights[index] ?? 56)
                         let visible = rowBottom >= -geometry.size.height && rowTop <= 2 * geometry.size.height
+                        let depth = pressed || !visible || reduceMotion || manualOffset != nil ? 0 : abs(distance)
+                        let style = lyricDepthStyle(depth)
                         lyricLine(line, distance: distance, pressed: pressed, fontSize: fontSize,
                                   duration: lineDuration(index), end: end)
                             .padding(.horizontal, 12)
@@ -678,7 +680,8 @@ struct LyricsView: View {
                             .accessibilityAction { jump(to: line.time) }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[index] = $0 }
                         .animation(!pressed && abs(distance) <= 10 ? appearance(distance) : nil) { row in
-                            row.blur(radius: pressed || !visible ? 0 : blur(distance))
+                            row.blur(radius: style.blur * fontSize / 33)
+                                .opacity(style.opacity)
                                 .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.97, anchor: .leading)
                         }
                         .accessibilityHidden(!visible)
@@ -847,13 +850,19 @@ struct LyricsView: View {
         return tops
     }
 
-    private func blur(_ distance: Int) -> CGFloat {
-        guard !reduceMotion, manualOffset == nil, distance != 0 else { return 0 }
-        return min(CGFloat(abs(distance)), 3) * 0.8
+    // Keep the nearest lines readable while letting more distant lines recede into the artwork.
+    private func lyricDepthStyle(_ depth: Int) -> (blur: CGFloat, opacity: Double) {
+        switch depth {
+        case 0: (0, 1)
+        case 1: (2.4, 0.76)
+        case 2: (3.3, 0.62)
+        default: (4, 0.52)
+        }
     }
 
     private func appearance(_ distance: Int) -> Animation? {
         guard !reduceMotion else { return .easeOut(duration: 0.15) }
+        if distance == 0 { return .easeOut(duration: 0.28) }
         return .easeInOut(duration: 0.45).delay(stagger(distance))
     }
 

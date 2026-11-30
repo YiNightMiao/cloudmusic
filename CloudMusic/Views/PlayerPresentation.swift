@@ -65,9 +65,10 @@ struct PlayerPresentation: View {
                 .id(song.id)
                 .transition(.opacity)
             LinearGradient(stops: [
-                .init(color: .black.opacity(0.34), location: 0.00),
-                .init(color: .black.opacity(0.20), location: 0.38),
-                .init(color: .black.opacity(0.79), location: 1.00)
+                .init(color: .black.opacity(0.37), location: 0),
+                .init(color: .black.opacity(0.45), location: 0.38),
+                .init(color: .black.opacity(0.58), location: 0.74),
+                .init(color: .black.opacity(0.69), location: 1)
             ], startPoint: .top, endPoint: .bottom)
         }
         .clipped()

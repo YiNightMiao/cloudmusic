@@ -45,7 +45,9 @@ actor ArtworkLoader {
         let source = CIImage(cgImage: bitmap)
         let scale = 64 / max(source.extent.width, source.extent.height)
         let thumbnail = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let blurred = thumbnail.clampedToExtent().applyingGaussianBlur(sigma: 8)
+        let blurred = thumbnail.clampedToExtent()
+            .applyingGaussianBlur(sigma: 7)
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.18])
         guard let rendered = imageContext.createCGImage(blurred, from: thumbnail.extent.integral) else { return nil }
         let result = UIImage(cgImage: rendered)
         backdrops.setObject(result, forKey: key)
