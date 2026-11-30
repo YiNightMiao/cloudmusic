@@ -184,7 +184,8 @@ struct NowPlayingView: View {
                             .frame(width: column)
 
                             if panel != .artwork {
-                                panelContent().frame(maxWidth: .infinity, maxHeight: .infinity)
+                                panelContent(autoHidesControls: false)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
                         .frame(maxWidth: 1260)
@@ -200,7 +201,8 @@ struct NowPlayingView: View {
                             } else {
                                 playback(song, compact: true, artworkInHeader: true)
                                     .frame(width: leftWidth, alignment: .center)
-                                panelContent().frame(maxWidth: .infinity, maxHeight: .infinity)
+                                panelContent(autoHidesControls: false)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
                         .frame(maxWidth: 1260)
@@ -219,7 +221,7 @@ struct NowPlayingView: View {
                                     coverSlot(song, inset: 10)
                                         .transition(.opacity)
                                 } else {
-                                    panelContent(controlsHidden: controlsHidden, seekAvailableAt: lyricSeekAvailableAt)
+                                    panelContent(autoHidesControls: true)
                                 }
                             }
                             .frame(maxHeight: .infinity)
@@ -250,6 +252,12 @@ struct NowPlayingView: View {
                 }
                 .padding(.horizontal, horizontal)
                 .padding(.bottom, shortLandscape ? 2 : 6)
+                .onChange(of: wide || shortLandscape) { _, alwaysShowsControls in
+                    if alwaysShowsControls {
+                        controlsHidden = false
+                        lyricSeekAvailableAt = .distantPast
+                    }
+                }
             }
         }
         .foregroundStyle(.white)
@@ -455,10 +463,11 @@ struct NowPlayingView: View {
         .accessibilityAddTraits(panel == item ? .isSelected : [])
     }
 
-    private func panelContent(controlsHidden: Bool = false, seekAvailableAt: Date = .distantPast) -> some View {
+    private func panelContent(autoHidesControls: Bool) -> some View {
         ZStack {
             if panel == .lyrics {
-                LyricsView(controlsHidden: controlsHidden, seekAvailableAt: seekAvailableAt)
+                LyricsView(controlsHidden: autoHidesControls && controlsHidden,
+                           seekAvailableAt: autoHidesControls ? lyricSeekAvailableAt : .distantPast)
                     .id(player.song?.id)
                     .environment(\.playerPull, PlayerPull(changed: onPull, ended: onPullEnded, cancelled: onPullCancelled))
                     .transition(panelTransition(edge: .leading))
