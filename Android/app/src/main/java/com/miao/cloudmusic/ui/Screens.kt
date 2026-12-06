@@ -71,7 +71,22 @@ import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.miao.cloudmusic.data.Accounts
+import com.miao.cloudmusic.data.Cookies
+import com.miao.cloudmusic.data.ExternalMusic
 import com.miao.cloudmusic.data.Library
+import com.miao.cloudmusic.data.Source
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import com.miao.cloudmusic.data.MusicException
 import com.miao.cloudmusic.data.NetEase
 import com.miao.cloudmusic.data.Playlist
@@ -219,19 +234,31 @@ fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
 fun SearchScreen(padding: PaddingValues, onAccount: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
-    var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    // One search box asks every service at once; each answers into its own section.
+    val results = remember { mutableStateMapOf<Source, List<Song>>() }
+    val errors = remember { mutableStateMapOf<Source, String>() }
     var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val api = Library.api
-    LaunchedEffect(submitted, api) {
-        songs = emptyList()
-        error = null
+    val sessions = Source.entries.map { Accounts.cookie(it) }
+    LaunchedEffect(submitted, api, sessions) {
+        results.clear()
+        errors.clear()
         if (submitted.isBlank()) return@LaunchedEffect
         loading = true
-        try { songs = api.search(submitted) } catch (failure: MusicException) { error = failure.message }
+        coroutineScope {
+            for (source in Source.entries) launch {
+                try {
+                    results[source] = if (source == Source.NetEase) api.search(submitted, limit = 20)
+                    else ExternalMusic.songs(submitted, source, Accounts.cookie(source))
+                } catch (failure: MusicException) {
+                    errors[source] = failure.message ?: "搜索失败"
+                }
+            }
+        }
         loading = false
     }
+    val songs = Source.entries.flatMap { results[it].orEmpty() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
         item { PageHeader("搜索", onAccount, Modifier.statusBarsPadding().padding(top = 6.dp)) }
         item {
@@ -256,11 +283,18 @@ fun SearchScreen(padding: PaddingValues, onAccount: () -> Unit) {
             }
         }
         if (loading) item { Loading() }
-        error?.let { item { Notice(it) } }
-        if (!loading && error == null && submitted.isNotBlank() && songs.isEmpty()) item {
+        if (!loading && errors.isEmpty() && submitted.isNotBlank() && songs.isEmpty()) item {
             EmptyState(Icons.Rounded.Search, "没有结果", "没有找到“$submitted”。", Modifier.padding(top = 60.dp))
         }
-        items(songs, key = { it.id }) { SongRow(it, songs) }
+        for (source in Source.entries) {
+            val found = results[source].orEmpty()
+            val failure = errors[source]
+            if (found.isEmpty() && failure == null) continue
+            item(key = source.name) { SectionTitle(source.title, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)) }
+            failure?.let { item(key = source.name + "!") { Notice(it) } }
+            // Tapping a result queues the results of that service only.
+            items(found, key = { it.id }) { SongRow(it, found) }
+        }
     }
 }
 
@@ -305,7 +339,7 @@ fun PlaylistScreen(playlist: Playlist, padding: PaddingValues, onBack: () -> Uni
 /** Account and connection settings, shown as a sheet over the tabs. */
 @Composable
 fun SettingsSheet(onClose: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("账号", Modifier.weight(1f), fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Box(
@@ -336,7 +370,82 @@ fun SettingsSheet(onClose: () -> Unit) {
                 color = Accent, fontSize = 17.sp,
             )
         } else {
-            Login(Modifier.weight(1f))
+            Login()
+        }
+        var signingIn by remember { mutableStateOf<Source?>(null) }
+        Text("其他平台账号", Modifier.padding(start = 36.dp, top = 22.dp, bottom = 8.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.background)) {
+            for (source in listOf(Source.Kugou, Source.QQ)) {
+                val signedIn = Accounts.isSignedIn(source)
+                Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 11.dp)) {
+                        Text(source.title, fontSize = 17.sp)
+                        Text(if (signedIn) "已登录" else "未登录", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    // A session can expire while still looking signed in, so signing in again stays possible.
+                    Text(if (signedIn) "重新登录" else "登录", Modifier.pressable({ signingIn = source }, 0.9f).padding(10.dp), color = Accent, fontSize = 16.sp)
+                    if (signedIn) Text("退出", Modifier.pressable({ Accounts.signOut(source) }, 0.9f).padding(10.dp), color = Accent, fontSize = 16.sp)
+                }
+                if (source == Source.Kugou) Hairline(Modifier.padding(start = 16.dp))
+            }
+        }
+        Text(
+            "登录后可以搜索并播放这些平台的更多歌曲。登录状态只保存在本机。",
+            Modifier.padding(start = 36.dp, end = 36.dp, top = 8.dp, bottom = 20.dp), fontSize = 13.sp, lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        signingIn?.let { source -> ExternalLogin(source) { signingIn = null } }
+    }
+}
+
+/** Shows the service's own sign-in page and closes once its session cookies appear. */
+@Composable
+private fun ExternalLogin(source: Source, onClose: () -> Unit) {
+    val home = if (source == Source.QQ) "https://y.qq.com/n/ryqq/profile" else "https://www.kugou.com/"
+    val cookies = remember { CookieManager.getInstance() }
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(source) {
+        // A clean slate each time, so signing out really signs out and another account can sign in.
+        cookies.removeAllCookies { ready = true }
+        while (true) {
+            delay(1000)
+            val header = cookies.getCookie(home).orEmpty()
+            if (ready && Cookies(header).isSignedIn(source)) {
+                Accounts.signIn(source, header)
+                onClose()
+                return@LaunchedEffect
+            }
+        }
+    }
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("登录${source.title}", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("取消", Modifier.pressable(onClose, 0.9f).padding(12.dp), color = Accent, fontSize = 17.sp)
+            }
+            if (ready) AndroidView(
+                factory = { context ->
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        // Both sites only offer their full sign-in dialog to desktop browsers.
+                        settings.userAgentString = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        cookies.setAcceptThirdPartyCookies(this, true)
+                        webViewClient = WebViewClient()
+                        loadUrl(home)
+                    }
+                },
+                onRelease = { it.destroy() },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) else Loading(Modifier.weight(1f))
+            Text(
+                "在页面上点「登录」并完成登录，云间会自动保存登录状态并关闭此页。",
+                Modifier.fillMaxWidth().padding(12.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
         }
     }
 }

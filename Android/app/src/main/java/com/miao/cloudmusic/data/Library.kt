@@ -36,6 +36,7 @@ object Library {
     fun attach(context: Context) {
         if (::context.isInitialized) return
         this.context = context.applicationContext
+        Accounts.attach(context)
         val saved = this.context.getSharedPreferences(STORE, Context.MODE_PRIVATE).getString(KEY, null)
         if (saved != null) api = NetEase(saved)
     }

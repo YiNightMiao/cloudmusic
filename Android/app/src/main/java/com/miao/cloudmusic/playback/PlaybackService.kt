@@ -14,7 +14,11 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.miao.cloudmusic.MainActivity
+import com.miao.cloudmusic.data.Accounts
+import com.miao.cloudmusic.data.ExternalMusic
 import com.miao.cloudmusic.data.Library
+import com.miao.cloudmusic.data.Song
+import com.miao.cloudmusic.data.Source
 import com.miao.cloudmusic.data.MusicException
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
@@ -27,13 +31,12 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         Library.attach(this)
-        // Queue items carry `netease://song/<id>`. Stream addresses expire, so each one is requested
-        // only when the player is about to load that song.
+        // Queue items carry the song's service and identifier. Stream addresses expire, so each one
+        // is requested only when the player is about to load that song.
         val source = ResolvingDataSource.Factory(DefaultDataSource.Factory(this)) { spec ->
             if (spec.uri.scheme != SCHEME) return@Factory spec
-            val id = spec.uri.lastPathSegment?.toLongOrNull() ?: throw IOException("Unknown song")
             val address = try {
-                runBlocking { Library.api.streamUrl(id) }
+                runBlocking { resolve(spec.uri) }
             } catch (failure: MusicException) {
                 throw IOException(failure.message)
             } ?: throw IOException("这首歌暂时无法播放，可能需要会员或没有版权。")
@@ -74,6 +77,29 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
-        const val SCHEME = "netease"
+        const val SCHEME = "cloudmusic"
+
+        /** `cloudmusic://<service>/<identifier>`, with the title and artist for finding the song elsewhere. */
+        fun address(song: Song): Uri = Uri.Builder().scheme(SCHEME).authority(song.source.name)
+            .appendPath(song.key ?: song.id.toString())
+            .appendQueryParameter("name", song.name).appendQueryParameter("artist", song.artists.firstOrNull().orEmpty())
+            .build()
+
+        private suspend fun resolve(uri: Uri): String? {
+            val source = Source.entries.firstOrNull { it.name == uri.authority } ?: throw MusicException("无法识别这首歌。")
+            val key = uri.lastPathSegment ?: throw MusicException("无法识别这首歌。")
+            if (source == Source.NetEase) return Library.api.streamUrl(key.toLong())
+            return try {
+                ExternalMusic.streamUrl(source, key, Accounts.cookie(source))
+            } catch (failure: MusicException) {
+                // Other services withhold most streams without a login, so the same recording on
+                // NetEase stands in when there is one.
+                val name = uri.getQueryParameter("name").orEmpty()
+                val artist = uri.getQueryParameter("artist").orEmpty()
+                val match = runCatching { Library.api.search("$name $artist".trim(), limit = 10) }.getOrDefault(emptyList())
+                    .firstOrNull { it.name.equals(name, ignoreCase = true) && (artist.isEmpty() || it.artists.any { other -> other.equals(artist, ignoreCase = true) }) }
+                match?.let { Library.api.streamUrl(it.id) } ?: throw failure
+            }
+        }
     }
 }

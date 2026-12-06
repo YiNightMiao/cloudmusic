@@ -29,6 +29,9 @@ fun secureArtwork(raw: String?, size: Int? = null): String? {
     return if (size == null) secure else "$secure?param=${size}y$size"
 }
 
+/** A music service the app can search and play from. */
+enum class Source(val title: String) { NetEase("网易云音乐"), Kugou("酷狗音乐"), QQ("QQ 音乐") }
+
 data class Song(
     val id: Long,
     val name: String,
@@ -37,10 +40,21 @@ data class Song(
     val artwork: String?,
     /** Seconds. */
     val duration: Double,
+    val source: Source = Source.NetEase,
+    /** The song's identifier on its own service, for songs that are not from NetEase. */
+    val key: String? = null,
 ) {
     val artistName: String get() = artists.joinToString(" / ")
 
     companion object {
+        /** A search result from another service. `key` is that service's own song identifier. */
+        fun external(source: Source, key: String, name: String, artists: List<String>, album: String?, artwork: String?, duration: Double): Song {
+            var hash = -0x340d631b7bdddcdbL
+            for (byte in "${source.name}:$key".toByteArray()) hash = (hash xor (byte.toLong() and 0xff)) * 0x100000001b3L
+            // Above every NetEase song ID, so results from different services never collide.
+            return Song((hash ushr 4) or (1L shl 60), name, artists, album, artwork, duration, source, key)
+        }
+
         fun from(json: JsonElement): Song? {
             val id = json.long("id") ?: return null
             val album = json.obj("al") ?: json.obj("album")

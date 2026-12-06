@@ -14,7 +14,10 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import com.miao.cloudmusic.data.Accounts
+import com.miao.cloudmusic.data.ExternalMusic
 import com.miao.cloudmusic.data.Library
+import com.miao.cloudmusic.data.Source
 import com.miao.cloudmusic.data.LyricLine
 import com.miao.cloudmusic.data.MusicException
 import com.miao.cloudmusic.data.Song
@@ -162,7 +165,7 @@ object Player {
 
     private fun item(song: Song) = MediaItem.Builder()
         .setMediaId(song.id.toString())
-        .setUri(Uri.parse("${PlaybackService.SCHEME}://song/${song.id}"))
+        .setUri(PlaybackService.address(song))
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(song.name)
@@ -193,7 +196,10 @@ object Player {
         lyricsLoading = song != null
         if (song == null) return
         lyricsJob = scope.launch {
-            val lines = try { Library.api.lyrics(song) } catch (_: MusicException) { emptyList() }
+            val lines = try {
+                if (song.source == Source.NetEase) Library.api.lyrics(song)
+                else ExternalMusic.lyrics(song, Accounts.cookie(song.source))
+            } catch (_: MusicException) { emptyList() }
             lyrics = lines
             lyricsLoading = false
         }
