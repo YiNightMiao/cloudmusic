@@ -86,11 +86,13 @@ object ExternalMusic {
     /** A stream of the same recording from 酷狗 or QQ 音乐, for a song NetEase will not play. */
     suspend fun streamElsewhere(name: String, artist: String, duration: Double, cookie: (Source) -> String): String? {
         for (source in listOf(Source.Kugou, Source.QQ)) {
-            val address = try {
-                val match = songs("$name $artist".trim(), source, cookie(source)).firstOrNull { it.isRecording(name, artist, duration) }
-                match?.key?.let { streamUrl(source, it, cookie(source)) }
-            } catch (_: MusicException) { null }
-            if (address != null) return address
+            val matches = try {
+                songs("$name $artist".trim(), source, cookie(source)).filter { it.isRecording(name, artist, duration) }
+            } catch (_: MusicException) { emptyList() }
+            // A service often lists one recording several times, and may withhold only some of them.
+            for (match in matches.take(3)) {
+                try { return streamUrl(source, match.key ?: continue, cookie(source)) } catch (_: MusicException) { }
+            }
         }
         return null
     }
