@@ -99,10 +99,14 @@ struct SearchView: View {
         do {
             let found = try await api.search("\(song.name) \(song.artists.first?.name ?? "")").songs ?? []
             let title = song.name.lowercased()
-            let names = Set(song.artists.map { $0.name.lowercased() })
+            // Compared without punctuation, because a credit split on "/" breaks names such as AC/DC apart.
+            let letters = { (text: String) in text.lowercased().filter { $0.isLetter || $0.isNumber } }
+            let credit = letters(song.artistName)
             guard let match = found.first(where: { candidate in
-                candidate.name.lowercased() == title
-                    && (names.isEmpty || candidate.artists.contains { names.contains($0.name.lowercased()) })
+                candidate.name.lowercased() == title && (credit.isEmpty || candidate.artists.contains {
+                    let name = letters($0.name)
+                    return !name.isEmpty && credit.contains(name)
+                })
             }) else {
                 error = "网易云没有找到「\(song.name)」。\(song.source.title)的歌曲需要登录该平台才能播放，云间暂不支持。"
                 return
