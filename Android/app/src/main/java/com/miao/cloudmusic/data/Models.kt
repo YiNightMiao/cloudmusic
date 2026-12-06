@@ -46,6 +46,15 @@ data class Song(
 ) {
     val artistName: String get() = artists.joinToString(" / ")
 
+    /**
+     * Whether this is the recording described: same title, same lead artist and, when both lengths
+     * are known, within a few seconds of each other, which tells studio and live versions apart.
+     */
+    fun isRecording(name: String, artist: String, duration: Double): Boolean =
+        this.name.trim().equals(name.trim(), ignoreCase = true) &&
+            (artist.isBlank() || artists.any { it.trim().equals(artist.trim(), ignoreCase = true) }) &&
+            (duration <= 0 || this.duration <= 0 || kotlin.math.abs(this.duration - duration) <= 3)
+
     companion object {
         /** A search result from another service. `key` is that service's own song identifier. */
         fun external(source: Source, key: String, name: String, artists: List<String>, album: String?, artwork: String?, duration: Double): Song {

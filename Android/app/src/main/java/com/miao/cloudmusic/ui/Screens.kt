@@ -258,12 +258,18 @@ fun SearchScreen(padding: PaddingValues, onAccount: () -> Unit) {
         }
         loading = false
     }
-    // One list for all services: each one's results keep their own order and take turns, and a song
-    // several services have is listed once, from the first that offered it.
+    // One list for all services: each one's results keep their own order and take turns, and a
+    // recording several services have is listed once, from the first that offered it. Versions
+    // within one service all stay.
     val songs = remember(results.toMap()) {
         val longest = results.values.maxOfOrNull { it.size } ?: 0
-        (0 until longest).flatMap { rank -> Source.entries.mapNotNull { results[it]?.getOrNull(rank) } }
-            .distinctBy { it.name.trim().lowercase() to it.artists.firstOrNull().orEmpty().trim().lowercase() }
+        val merged = mutableListOf<Song>()
+        for (rank in 0 until longest) for (source in Source.entries) {
+            val song = results[source]?.getOrNull(rank) ?: continue
+            val listed = merged.any { it.source != song.source && it.isRecording(song.name, song.artists.firstOrNull().orEmpty(), song.duration) }
+            if (!listed) merged += song
+        }
+        merged
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
         item { PageHeader("搜索", onAccount, Modifier.statusBarsPadding().padding(top = 6.dp)) }

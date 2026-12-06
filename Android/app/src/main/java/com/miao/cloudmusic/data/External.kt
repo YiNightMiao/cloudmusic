@@ -77,17 +77,10 @@ object ExternalMusic {
         }
     }
 
-    /**
-     * The same recording on NetEase, if it has one: same title, same lead artist and, when the
-     * length is known, within a few seconds of it, which tells studio and live versions apart.
-     */
+    /** The same recording on NetEase, if it has one. */
     suspend fun onNetEase(api: NetEase, name: String, artist: String, duration: Double): Song? {
         val found = try { api.search("$name $artist".trim(), limit = 10) } catch (_: MusicException) { return null }
-        return found.firstOrNull {
-            it.name.equals(name, ignoreCase = true) &&
-                (artist.isEmpty() || it.artists.any { other -> other.equals(artist, ignoreCase = true) }) &&
-                (duration <= 0 || it.duration <= 0 || kotlin.math.abs(it.duration - duration) <= 3)
-        }
+        return found.firstOrNull { it.isRecording(name, artist, duration) }
     }
 
     private fun unavailable(source: Source) = MusicException("${source.title}没有提供这首歌的播放地址。")
