@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -316,6 +317,10 @@ private fun TabBar(selected: Int, backdrop: LayerBackdrop, width: Dp, fold: Floa
     // The bubble's place, in tabs from the left.
     val bubble = remember { Animatable(shown.toFloat()) }
     val held = remember { Animatable(0f) }
+    // The gesture below outlives recompositions, so it reads the latest tab and callback from here.
+    val current by rememberUpdatedState(selected)
+    val select by rememberUpdatedState(onSelect)
+    val marked by animateFloatAsState(if (selected < tabs.size) 1f else 0f, tween(180), label = "marked")
     LaunchedEffect(selected) { if (selected < tabs.size) bubble.animateTo(selected.toFloat(), jelly(300f)) }
     Box(
         Modifier.width(width).height(BAR).glassTouch(motion).glass(backdrop, CircleShape, motion)
@@ -325,7 +330,7 @@ private fun TabBar(selected: Int, backdrop: LayerBackdrop, width: Dp, fold: Floa
                     val cell = size.width / tabs.size.toFloat()
                     fun place(x: Float) = (x / cell - 0.5f).coerceIn(0f, tabs.lastIndex.toFloat())
                     if (fold > 0.5f) {
-                        if (waitForUpOrCancel()) onSelect(selected)
+                        if (waitForUpOrCancel()) select(current)
                         return@awaitEachGesture
                     }
                     scope.launch { held.animateTo(1f, jelly(500f)) }
@@ -340,7 +345,7 @@ private fun TabBar(selected: Int, backdrop: LayerBackdrop, width: Dp, fold: Floa
                     val target = place(last).roundToInt()
                     scope.launch { held.animateTo(0f, jelly(260f)) }
                     scope.launch { bubble.animateTo(target.toFloat(), jelly(300f)) }
-                    onSelect(target)
+                    select(target)
                 }
             }
             .padding(4.dp),
@@ -356,7 +361,8 @@ private fun TabBar(selected: Int, backdrop: LayerBackdrop, width: Dp, fold: Floa
                         val speed = (abs(bubble.velocity) * 0.09f).coerceAtMost(0.28f)
                         scaleX = 1f + speed + 0.1f * held.value
                         scaleY = 1f - speed * 0.5f + 0.14f * held.value
-                        alpha = 1f - fold
+                        // Search is not one of the bar's tabs, so nothing here is selected then.
+                        alpha = (1f - fold) * marked
                     }
                     .clip(CircleShape).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.11f))
             )
