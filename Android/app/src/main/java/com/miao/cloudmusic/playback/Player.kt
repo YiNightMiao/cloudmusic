@@ -198,7 +198,14 @@ object Player {
         lyricsJob = scope.launch {
             val lines = try {
                 if (song.source == Source.NetEase) Library.api.lyrics(song)
-                else ExternalMusic.lyrics(song, Accounts.cookie(song.source))
+                else {
+                    val own = try { ExternalMusic.lyrics(song, Accounts.cookie(song.source)) } catch (_: MusicException) { emptyList() }
+                    // A service that withholds the song withholds its lyrics too; NetEase may have both.
+                    own.ifEmpty {
+                        ExternalMusic.onNetEase(Library.api, song.name, song.artists.firstOrNull().orEmpty(), song.duration)
+                            ?.let { Library.api.lyrics(it) }.orEmpty()
+                    }
+                }
             } catch (_: MusicException) { emptyList() }
             lyrics = lines
             lyricsLoading = false
