@@ -13,6 +13,7 @@
 		16B1740A24A8555A59C8D09B /* CloudMusicWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1103E423C83D95BD0F62878 /* CloudMusicWatchApp.swift */; };
 		1E837ABC91DFE4C9B8F3FE3E /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96D0456B66B458A6D901803B /* RootView.swift */; };
 		231D76BD10696822B3C96CFC /* CloudMusicApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A914429C8CB1D86C620B4940 /* CloudMusicApp.swift */; };
+		2B56B5E785B27241BBCACC43 /* ExternalSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D51478901959D6F568525903 /* ExternalSearch.swift */; };
 		30A0FF63F50A51CD16B6114B /* CryptoEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6F396B6BE302FBDB9111DBC /* CryptoEngine.swift */; };
 		49C438B35D384AB15BCB97A8 /* PlayerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B822CE5ED05142232250F7 /* PlayerViews.swift */; };
 		4A8C969519D1C197DB63B32C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00593733458C43B1636A11DF /* Assets.xcassets */; };
@@ -89,6 +90,7 @@
 		B268EB19C98848B5C59E371F /* CloudMusicWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CloudMusicWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BA246B7122C0688E5E65AEF3 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		C6F396B6BE302FBDB9111DBC /* CryptoEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoEngine.swift; sourceTree = "<group>"; };
+		D51478901959D6F568525903 /* ExternalSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalSearch.swift; sourceTree = "<group>"; };
 		DDDFBE796153BE3674F65F26 /* BrowseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseViews.swift; sourceTree = "<group>"; };
 		DEA4F2A5B4E033CAA532CF93 /* SongDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongDetailView.swift; sourceTree = "<group>"; };
 		E7B822CE5ED05142232250F7 /* PlayerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerViews.swift; sourceTree = "<group>"; };
@@ -188,6 +190,7 @@
 			children = (
 				1166AD74B37857391A9386E3 /* APIClient.swift */,
 				46EC022D4493B2531FB9E0E0 /* ArtworkLoader.swift */,
+				D51478901959D6F568525903 /* ExternalSearch.swift */,
 				81536F7E598761004A54B847 /* KeychainStore.swift */,
 				8EF0D5D37FE6BE10442C82B5 /* MusicLibrary.swift */,
 				B02934CF095633DEB0CCA2F8 /* MusicPlayer.swift */,
@@ -317,6 +320,7 @@
 				7814D2D9E1C659A42C8C8FC7 /* Components.swift in Sources */,
 				30A0FF63F50A51CD16B6114B /* CryptoEngine.swift in Sources */,
 				D0BA17280F1302415CD2C7F1 /* ElasticSlider.swift in Sources */,
+				2B56B5E785B27241BBCACC43 /* ExternalSearch.swift in Sources */,
 				902CD8711DCC828595FC908F /* KeychainStore.swift in Sources */,
 				64B352769074A04464B5BE97 /* MusicLibrary.swift in Sources */,
 				B845FB87A50219B771AF3B36 /* MusicModels.swift in Sources */,

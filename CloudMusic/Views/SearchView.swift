@@ -10,6 +10,8 @@ struct SearchView: View {
     @State private var loading = false
     @State private var error: String?
     @State private var generation = UUID()
+    @State private var external: [MusicSource: [Song]] = [:]
+    @State private var matching: Int?
 
     var body: some View {
         ScrollView {
@@ -36,29 +38,78 @@ struct SearchView: View {
                     }
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: songs.count)
                     if loading { MusicLoadingIndicator().frame(maxWidth: .infinity).padding() }
-                    if !loading && songs.isEmpty && error == nil {
+                    if !loading && songs.isEmpty && error == nil && external.values.allSatisfy(\.isEmpty) {
                         ContentUnavailableView.search(text: query)
                     }
                     if songs.count < total && !songs.isEmpty && !loading {
                         Button("加载更多") { Task { await search(reset: false) } }
                             .frame(maxWidth: .infinity).padding()
                     }
+                    ForEach([MusicSource.kugou, .qq], id: \.self) { source in
+                        if let found = external[source], !found.isEmpty {
+                            SectionHeading(title: source.title, subtitle: "点按后在网易云查找同一首歌播放")
+                            LazyVStack(spacing: 0) {
+                                ForEach(found) { song in
+                                    SongRow(song: song, isCurrent: false) { Task { await playMatch(for: song) } }
+                                        .opacity(matching == song.id ? 0.5 : 1)
+                                    Divider().padding(.leading, 61)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .padding(24).frame(maxWidth: 1100).frame(maxWidth: .infinity)
         }
         .navigationTitle("搜索")
-        .searchable(text: $query, prompt: "歌曲、歌手")
+        .searchable(text: $query, prompt: "搜索网易云、酷狗、QQ 音乐")
         .task(id: SearchKey(query: query, connection: library.connectionID)) {
             generation = UUID()
             songs = []
+            external = [:]
             total = 0
             error = nil
             loading = false
             guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            async let others: Void = searchOtherServices()
             await search(reset: true)
+            await others
         }
+    }
+
+    private func searchOtherServices() async {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = generation
+        await withTaskGroup(of: (MusicSource, [Song]).self) { group in
+            for source in [MusicSource.kugou, .qq] {
+                group.addTask { (source, (try? await ExternalSearch.songs(term, source: source)) ?? []) }
+            }
+            for await (source, found) in group where token == generation && !Task.isCancelled {
+                external[source] = found
+            }
+        }
+    }
+
+    /// Other services refuse playback without their own login, so play the same song from NetEase.
+    private func playMatch(for song: Song) async {
+        guard let api = library.api, matching == nil else { return }
+        matching = song.id
+        defer { matching = nil }
+        do {
+            let found = try await api.search("\(song.name) \(song.artists.first?.name ?? "")").songs ?? []
+            let title = song.name.lowercased()
+            let names = Set(song.artists.map { $0.name.lowercased() })
+            guard let match = found.first(where: { candidate in
+                candidate.name.lowercased() == title
+                    && (names.isEmpty || candidate.artists.contains { names.contains($0.name.lowercased()) })
+            }) else {
+                error = "网易云没有找到「\(song.name)」。\(song.source.title)的歌曲需要登录该平台才能播放，云间暂不支持。"
+                return
+            }
+            player.play(match, queue: [match], api: api)
+        } catch is CancellationError { return }
+        catch { self.error = error.localizedDescription }
     }
 
     private func search(reset: Bool) async {
