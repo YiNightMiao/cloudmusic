@@ -12,6 +12,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.miao.cloudmusic.data.Library
 import com.miao.cloudmusic.data.LyricLine
@@ -29,6 +30,7 @@ object Player {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controller: MediaController? = null
     private var pending: (() -> Unit)? = null
+    private var connecting: ListenableFuture<MediaController>? = null
     private var lyricsJob: Job? = null
 
     var queue by mutableStateOf<List<Song>>(emptyList())
@@ -58,7 +60,10 @@ object Player {
         val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java)))
             .buildAsync()
         pending = {}
+        connecting = future
         future.addListener({
+            if (connecting !== future) return@addListener
+            connecting = null
             val connected = runCatching { future.get() }.getOrNull() ?: return@addListener
             controller = connected
             connected.addListener(listener)
@@ -66,6 +71,18 @@ object Player {
             pending?.invoke()
             pending = null
         }, MoreExecutors.directExecutor())
+    }
+
+    /** Unbinds from the service so it can stop once nothing is playing. */
+    fun detach() {
+        controller?.run {
+            removeListener(listener)
+            release()
+        }
+        controller = null
+        pending = null
+        connecting?.let(MediaController::releaseFuture)
+        connecting = null
     }
 
     fun play(song: Song, queue: List<Song>) {

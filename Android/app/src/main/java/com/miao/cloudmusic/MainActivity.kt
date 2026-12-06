@@ -23,4 +23,9 @@ class MainActivity : ComponentActivity() {
             .launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent { App() }
     }
+
+    override fun onDestroy() {
+        if (isFinishing) Player.detach()
+        super.onDestroy()
+    }
 }
