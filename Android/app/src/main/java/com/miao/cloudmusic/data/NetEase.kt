@@ -55,12 +55,14 @@ class NetEase(cookie: String = "") {
             put("s", keywords); put("type", 1); put("limit", limit); put("offset", offset); put("total", true)
         }).obj("result").array("songs").mapNotNull(Song::from)
 
-    suspend fun playlistSongs(id: Long, limit: Int = 500): List<Song> {
+    suspend fun playlistSongs(id: Long): List<Song> {
         val detail = eapi("/api/v6/playlist/detail", buildJsonObject { put("id", id); put("n", 100000); put("s", 8) })
-        val ids = detail.obj("playlist").array("trackIds").mapNotNull { it.long("id") }.take(limit)
-        if (ids.isEmpty()) return emptyList()
-        val tracks = ids.joinToString(",", "[", "]") { """{"id":$it}""" }
-        return eapi("/api/v3/song/detail", buildJsonObject { put("c", tracks) }).array("songs").mapNotNull(Song::from)
+        val ids = detail.obj("playlist").array("trackIds").mapNotNull { it.long("id") }
+        // Song details are fetched in pages of 500, the most NetEase returns at once.
+        return ids.chunked(500).flatMap { page ->
+            val tracks = page.joinToString(",", "[", "]") { """{"id":$it}""" }
+            eapi("/api/v3/song/detail", buildJsonObject { put("c", tracks) }).array("songs").mapNotNull(Song::from)
+        }
     }
 
     /** The stream address, or null when this account may not play the song. */
@@ -91,10 +93,17 @@ class NetEase(cookie: String = "") {
         )
     }
 
-    suspend fun playlists(of: Long): List<Playlist> =
-        weapi("/api/user/playlist", buildJsonObject {
-            put("uid", of); put("limit", 200); put("offset", 0); put("includeVideo", true)
-        }).array("playlist").mapNotNull(Playlist::from)
+    suspend fun playlists(of: Long): List<Playlist> {
+        val all = mutableListOf<Playlist>()
+        while (true) {
+            val page = weapi("/api/user/playlist", buildJsonObject {
+                put("uid", of); put("limit", 200); put("offset", all.size); put("includeVideo", true)
+            })
+            val lists = page.array("playlist").mapNotNull(Playlist::from)
+            all += lists
+            if (lists.isEmpty() || page.bool("more") != true) return all
+        }
+    }
 
     /** Starts a QR sign-in and returns its key. */
     suspend fun qrKey(): String =
