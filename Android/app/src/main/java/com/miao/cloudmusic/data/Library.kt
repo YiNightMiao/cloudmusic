@@ -22,6 +22,14 @@ object Library {
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** Recommended playlists, shared by the home and discover tabs. */
+    var home by mutableStateOf<List<Playlist>>(emptyList())
+        private set
+    var homeLoading by mutableStateOf(false)
+        private set
+    var homeError by mutableStateOf<String?>(null)
+        private set
+
     val created get() = playlists.filter { it.ownerId == profile?.id }
     val collected get() = playlists.filter { it.ownerId != profile?.id }
 
@@ -47,6 +55,26 @@ object Library {
         profile = null
         playlists = emptyList()
         error = null
+    }
+
+    suspend fun loadHome() {
+        if (homeLoading) return
+        homeLoading = true
+        homeError = null
+        try {
+            home = api.recommendedPlaylists(30)
+        } catch (failure: MusicException) {
+            homeError = failure.message
+        } finally {
+            homeLoading = false
+        }
+    }
+
+    /** Fills the library with fixed content so a screen can be rendered without an account. */
+    internal fun preview(profile: UserProfile?, playlists: List<Playlist>, home: List<Playlist>) {
+        this.profile = profile
+        this.playlists = playlists
+        this.home = home
     }
 
     suspend fun refresh() {

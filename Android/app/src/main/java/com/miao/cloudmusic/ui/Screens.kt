@@ -12,12 +12,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,8 +32,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,14 +55,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
@@ -64,128 +80,143 @@ import com.miao.cloudmusic.playback.Player
 import kotlinx.coroutines.delay
 
 @Composable
-fun HomeScreen(padding: PaddingValues, onOpen: (Playlist) -> Unit) {
-    var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
-    var error by remember { mutableStateOf<String?>(null) }
+fun HomeScreen(padding: PaddingValues, onAccount: () -> Unit, onOpen: (Playlist) -> Unit) {
     val api = Library.api
-    LaunchedEffect(api) {
-        error = null
-        try { playlists = api.recommendedPlaylists(30) } catch (failure: MusicException) { error = failure.message }
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        item { LargeTitle("主页", Modifier.statusBarsPadding().padding(top = 28.dp)) }
-        error?.let { item { Notice(it) } }
-        if (playlists.isEmpty() && error == null) item { Loading() }
-        // Rows of ten, each scrolling sideways like the shelves in Apple Music.
-        val titles = listOf("推荐歌单", "为你精选", "更多歌单")
-        playlists.chunked(10).forEachIndexed { index, shelf ->
-            item { SectionTitle(titles.getOrElse(index) { "更多歌单" }) }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(shelf, key = { it.id }) { PlaylistCard(it, if (index == 0) 190.dp else 150.dp) { onOpen(it) } }
-                }
-            }
+    LaunchedEffect(api) { if (Library.home.isEmpty()) Library.loadHome() }
+    val picks = Library.home.take(6)
+    val more = Library.home.drop(6).take(12)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        item { PageHeader("主页", onAccount, Modifier.statusBarsPadding().padding(top = 6.dp)) }
+        Library.homeError?.let { item { Notice(it) } }
+        if (Library.homeLoading && Library.home.isEmpty()) item { Loading() }
+        if (picks.isNotEmpty()) item {
+            Shelf("为你精选") { items(picks, key = { it.id }) { PickCard(it) { onOpen(it) } } }
+        }
+        if (more.isNotEmpty()) item {
+            Shelf("更多推荐") { items(more, key = { it.id }) { PlaylistCard(it, Modifier.width(160.dp)) { onOpen(it) } } }
+        }
+        if (Library.home.isEmpty() && !Library.homeLoading && Library.homeError == null) item {
+            EmptyState(Icons.Rounded.MusicNote, "暂时没有推荐", "稍后再来，发现更多音乐。", Modifier.padding(top = 80.dp))
         }
     }
 }
 
+/** A titled row that scrolls sideways, like the shelves of Apple Music's home page. */
 @Composable
-fun LibraryScreen(padding: PaddingValues, onOpen: (Playlist) -> Unit) {
-    var signingIn by rememberSaveable { mutableStateOf(false) }
+private fun Shelf(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            SectionTitle(title)
+            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+@Composable
+fun DiscoverScreen(padding: PaddingValues, onAccount: () -> Unit, onOpen: (Playlist) -> Unit) {
+    val api = Library.api
+    LaunchedEffect(api) { if (Library.home.isEmpty()) Library.loadHome() }
+    PlaylistGrid(padding) {
+        wide { PageHeader("发现", onAccount, Modifier.statusBarsPadding().padding(top = 6.dp, bottom = 4.dp)) }
+        Library.homeError?.let { wide { Notice(it) } }
+        cards(Library.home, onOpen)
+        if (Library.homeLoading) wide { Loading() }
+    }
+}
+
+@Composable
+private fun PlaylistGrid(padding: PaddingValues, content: LazyGridScope.() -> Unit) {
+    LazyVerticalGrid(
+        GridCells.Fixed(COLUMNS), Modifier.fillMaxSize(), contentPadding = padding,
+        horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(26.dp), content = content,
+    )
+}
+
+private fun LazyGridScope.wide(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
+
+private fun LazyGridScope.cards(playlists: List<Playlist>, onOpen: (Playlist) -> Unit) {
+    items(playlists.size, key = { playlists[it].id }) { index ->
+        // The grid has no side padding of its own so that headers can reach the screen edges.
+        PlaylistCard(playlists[index], Modifier.padding(start = if (index % COLUMNS == 0) 20.dp else 0.dp, end = if (index % COLUMNS == COLUMNS - 1) 20.dp else 0.dp)) {
+            onOpen(playlists[index])
+        }
+    }
+}
+
+private const val COLUMNS = 2
+
+@Composable
+fun LibraryScreen(padding: PaddingValues, onAccount: () -> Unit, onCategory: (Boolean) -> Unit, onOpen: (Playlist) -> Unit) {
     val api = Library.api
     LaunchedEffect(api) { Library.refresh() }
-    if (signingIn && !Library.hasSession) {
-        LoginScreen(padding) { signingIn = false }
+    if (Library.profile == null && !Library.loading) {
+        Column(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.Center) {
+            EmptyState(
+                Icons.Rounded.LibraryMusic, "你的音乐，都在这里",
+                Library.error ?: "登录网易云账号，同步你创建和收藏的歌单。",
+            ) { PillButton(if (Library.hasSession) "重新登录" else "连接网易云音乐") { if (Library.hasSession) Library.signOut(); onAccount() } }
+        }
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        item { LargeTitle("资料库", Modifier.statusBarsPadding().padding(top = 28.dp)) }
-        if (!Library.hasSession) {
-            item {
-                Notice("登录网易云音乐后，这里会显示你创建和收藏的歌单。")
-                PillButton("扫码登录", Modifier.padding(horizontal = 20.dp)) { signingIn = true }
-            }
-            return@LazyColumn
-        }
-        Library.profile?.let { profile ->
-            item {
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(profile.avatar, Modifier.size(44.dp), corner = 22.dp, pixels = 120)
-                    Spacer(Modifier.width(12.dp))
-                    Text(profile.nickname, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text("退出登录", Modifier.pressable({ Library.signOut() }), color = Accent, fontSize = 15.sp)
+    PlaylistGrid(padding) {
+        wide { PageHeader("资料库", onAccount, Modifier.statusBarsPadding().padding(top = 6.dp)) }
+        Library.error?.let { wide { Notice(it) } }
+        if (Library.playlists.isEmpty()) {
+            wide { if (Library.loading) Loading() else EmptyState(Icons.AutoMirrored.Rounded.QueueMusic, "没有找到歌单", modifier = Modifier.padding(top = 60.dp)) }
+        } else {
+            wide {
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    CategoryRow("创建的歌单", Icons.AutoMirrored.Rounded.QueueMusic) { onCategory(false) }
+                    CategoryRow("收藏的歌单", Icons.Rounded.StarBorder) { onCategory(true) }
                 }
             }
+            wide { SectionTitle("所有歌单", Modifier.padding(horizontal = 20.dp)) }
+            cards(Library.playlists, onOpen)
         }
-        Library.error?.let { item { Notice(it) } }
-        if (Library.profile == null && !Library.loading && Library.error != null) {
-            item {
-                PillButton("重新登录", Modifier.padding(horizontal = 20.dp)) {
-                    Library.signOut()
-                    signingIn = true
-                }
-            }
-        }
-        if (Library.loading && Library.playlists.isEmpty()) item { Loading() }
-        if (Library.created.isNotEmpty()) item { SectionTitle("创建的歌单") }
-        items(Library.created, key = { it.id }) { PlaylistRow(it) { onOpen(it) } }
-        if (Library.collected.isNotEmpty()) item { SectionTitle("收藏的歌单") }
-        items(Library.collected, key = { it.id }) { PlaylistRow(it) { onOpen(it) } }
     }
 }
 
 @Composable
-fun LoginScreen(padding: PaddingValues, onCancel: () -> Unit) {
-    var code by remember { mutableStateOf<Bitmap?>(null) }
-    var status by remember { mutableStateOf("正在获取二维码…") }
-    var attempt by remember { mutableStateOf(0) }
-    LaunchedEffect(attempt) {
-        val client = NetEase()
-        try {
-            val key = client.qrKey()
-            code = qrCode(client.qrLink(key))
-            status = "用网易云音乐 App 扫码登录"
-            while (true) {
-                delay(2000)
-                when (client.qrStatus(key)) {
-                    800 -> { status = "二维码已过期，正在刷新…"; attempt++; return@LaunchedEffect }
-                    802 -> status = "已扫码，请在手机上确认"
-                    803 -> { Library.adopt(client); return@LaunchedEffect }
-                }
-            }
-        } catch (failure: MusicException) {
-            status = failure.message ?: "登录失败"
+private fun CategoryRow(title: String, icon: ImageVector, onOpen: () -> Unit) {
+    Column(Modifier.fillMaxWidth().pressable(onOpen, 0.98f)) {
+        Row(Modifier.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.width(32.dp).height(26.dp), tint = Accent)
+            Spacer(Modifier.width(16.dp))
+            Text(title, Modifier.weight(1f), fontSize = 20.sp)
+            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
         }
+        Hairline(Modifier.padding(start = 48.dp))
     }
-    Column(
-        Modifier.fillMaxSize().padding(padding).statusBarsPadding().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-    ) {
-        Text("登录网易云音乐", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(28.dp))
-        Box(
-            Modifier.size(232.dp).clip(RoundedCornerShape(24.dp)).background(Color.White),
-            contentAlignment = Alignment.Center,
-        ) {
-            val image = code
-            if (image == null) CircularProgressIndicator(color = Accent)
-            else Image(image.asImageBitmap(), "登录二维码", Modifier.size(200.dp))
-        }
-        Spacer(Modifier.height(20.dp))
-        Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(28.dp))
-        Text("取消", Modifier.pressable(onCancel).padding(12.dp), color = Accent, fontSize = 17.sp)
-    }
-}
-
-private fun qrCode(text: String, size: Int = 600): Bitmap {
-    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 0))
-    val pixels = IntArray(size * size) { if (matrix[it % size, it / size]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
-    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
 }
 
 @Composable
-fun SearchScreen(padding: PaddingValues) {
+fun CategoryScreen(saved: Boolean, padding: PaddingValues, onBack: () -> Unit, onOpen: (Playlist) -> Unit) {
+    PlaylistGrid(padding) {
+        wide {
+            Column(Modifier.statusBarsPadding()) {
+                BackButton(onBack, Modifier.padding(start = 12.dp, top = 6.dp))
+                Text(
+                    if (saved) "收藏的歌单" else "创建的歌单", Modifier.padding(start = 20.dp, top = 6.dp),
+                    fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        cards(if (saved) Library.collected else Library.created, onOpen)
+    }
+}
+
+@Composable
+fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(44.dp).pressable(onBack, 0.86f, "返回").padding(4.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f)),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, null, Modifier.padding(start = 6.dp).size(17.dp)) }
+}
+
+@Composable
+fun SearchScreen(padding: PaddingValues, onAccount: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
@@ -202,7 +233,7 @@ fun SearchScreen(padding: PaddingValues) {
         loading = false
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        item { LargeTitle("搜索", Modifier.statusBarsPadding().padding(top = 28.dp)) }
+        item { PageHeader("搜索", onAccount, Modifier.statusBarsPadding().padding(top = 6.dp)) }
         item {
             Row(
                 Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth().height(40.dp)
@@ -210,13 +241,13 @@ fun SearchScreen(padding: PaddingValues) {
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("歌曲、歌手、专辑", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+                    if (query.isEmpty()) Text("歌曲、歌手、专辑", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
                     BasicTextField(
                         query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        textStyle = TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp),
+                        textStyle = TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp),
                         cursorBrush = SolidColor(Accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { submitted = query.trim(); keyboard?.hide() }),
@@ -226,7 +257,9 @@ fun SearchScreen(padding: PaddingValues) {
         }
         if (loading) item { Loading() }
         error?.let { item { Notice(it) } }
-        if (!loading && error == null && submitted.isNotBlank() && songs.isEmpty()) item { Notice("没有找到“$submitted”。") }
+        if (!loading && error == null && submitted.isNotBlank() && songs.isEmpty()) item {
+            EmptyState(Icons.Rounded.Search, "没有结果", "没有找到“$submitted”。", Modifier.padding(top = 60.dp))
+        }
         items(songs, key = { it.id }) { SongRow(it, songs) }
     }
 }
@@ -241,47 +274,109 @@ fun PlaylistScreen(playlist: Playlist, padding: PaddingValues, onBack: () -> Uni
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
         item {
-            Column(Modifier.fillMaxWidth().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .pressable(onBack),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "返回", Modifier.padding(start = 6.dp).size(18.dp), tint = Accent) }
-                }
-                Artwork(playlist.artwork, Modifier.fillMaxWidth(0.62f), corner = 12.dp, pixels = 600)
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    playlist.name, Modifier.padding(horizontal = 28.dp), fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+                BackButton(onBack, Modifier.padding(start = 12.dp, top = 6.dp))
+                Artwork(
+                    playlist.artwork,
+                    Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp).size(240.dp)
+                        .shadow(18.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black),
+                    corner = 12.dp, pixels = 700,
                 )
-                Spacer(Modifier.height(14.dp))
-                val list = songs.orEmpty()
-                PillButton("播放", icon = true, enabled = list.isNotEmpty()) { Player.play(list.first(), list) }
-                Spacer(Modifier.height(14.dp))
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(playlist.name, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                    Text("网易云音乐", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    playlist.description?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
+                    val list = songs.orEmpty()
+                    PillButton("播放", Modifier.padding(top = 8.dp).fillMaxWidth(), Icons.Rounded.PlayArrow, enabled = list.isNotEmpty()) {
+                        Player.play(list.first(), list)
+                    }
+                }
             }
         }
         if (songs == null && error == null) item { Loading() }
         error?.let { item { Notice(it) } }
+        if (songs?.isEmpty() == true) item { EmptyState(Icons.AutoMirrored.Rounded.QueueMusic, "歌单中还没有歌曲") }
         items(songs.orEmpty(), key = { it.id }) { SongRow(it, songs.orEmpty()) }
     }
 }
 
+/** Account and connection settings, shown as a sheet over the tabs. */
 @Composable
-fun PillButton(text: String, modifier: Modifier = Modifier, icon: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    Row(
-        modifier.clip(RoundedCornerShape(14.dp)).background(if (enabled) Accent else Accent.copy(alpha = 0.4f))
-            .pressable({ if (enabled) onClick() }).padding(horizontal = 44.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon) Icon(Icons.Rounded.PlayArrow, null, tint = Color.White)
-        Text(text, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+fun SettingsSheet(onClose: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("账号", Modifier.weight(1f), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Box(
+                Modifier.size(44.dp).pressable(onClose, 0.86f, "关闭").padding(6.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Close, null, Modifier.size(18.dp)) }
+        }
+        val profile = Library.profile
+        if (Library.hasSession) {
+            Row(
+                Modifier.padding(20.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.background).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Avatar(profile?.avatar, 48.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(profile?.nickname ?: "网易云音乐", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (profile == null) Library.error ?: "正在同步…" else "已登录网易云音乐", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text(
+                "退出登录",
+                Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.background)
+                    .pressable({ Library.signOut() }, 0.98f).padding(16.dp),
+                color = Accent, fontSize = 17.sp,
+            )
+        } else {
+            Login(Modifier.weight(1f))
+        }
     }
 }
 
 @Composable
-fun Loading() {
-    Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.size(26.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, strokeWidth = 2.5.dp)
+private fun Login(modifier: Modifier = Modifier) {
+    var code by remember { mutableStateOf<Bitmap?>(null) }
+    var status by remember { mutableStateOf("正在获取二维码…") }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        val client = NetEase()
+        try {
+            val key = client.qrKey()
+            code = qrCode(client.qrLink(key))
+            status = "用网易云音乐 App 扫码登录"
+            while (true) {
+                delay(2000)
+                when (client.qrStatus(key)) {
+                    800 -> { status = "二维码已过期，正在刷新…"; attempt++; return@LaunchedEffect }
+                    802 -> status = "已扫码，请在手机上确认"
+                    803 -> { Library.adopt(client); Library.refresh(); return@LaunchedEffect }
+                }
+            }
+        } catch (failure: MusicException) {
+            status = failure.message ?: "登录失败"
+        }
     }
+    Column(modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text("连接网易云音乐", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(24.dp))
+        Box(Modifier.size(232.dp).clip(RoundedCornerShape(24.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+            val image = code
+            if (image == null) CircularProgressIndicator(color = Accent)
+            else Image(image.asImageBitmap(), "登录二维码", Modifier.size(200.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, textAlign = TextAlign.Center)
+    }
+}
+
+private fun qrCode(text: String, size: Int = 600): Bitmap {
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 0))
+    val pixels = IntArray(size * size) { if (matrix[it % size, it / size]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
+    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
 }

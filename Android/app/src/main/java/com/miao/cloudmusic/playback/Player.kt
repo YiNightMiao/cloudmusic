@@ -46,9 +46,12 @@ object Player {
     var lyricsLoading by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
+    var repeatOne by mutableStateOf(false)
+        private set
+    private var previewPosition: Double? = null
 
     /** Seconds. Read it once per frame; it is not observable. */
-    val position: Double get() = (controller?.currentPosition ?: 0L).coerceAtLeast(0L) / 1000.0
+    val position: Double get() = previewPosition ?: (controller?.currentPosition ?: 0L).coerceAtLeast(0L) / 1000.0
 
     /** Seconds, falling back to the catalogue length until the stream reports its own. */
     val duration: Double
@@ -125,6 +128,21 @@ object Player {
         if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0)
         else player.seekToPreviousMediaItem()
         player.recover()
+    }
+
+    fun toggleRepeat() {
+        repeatOne = !repeatOne
+        controller?.repeatMode = if (repeatOne) MediaPlayer.REPEAT_MODE_ONE else MediaPlayer.REPEAT_MODE_OFF
+    }
+
+    /** Shows a fixed moment of a song so the player can be rendered without the playback service. */
+    internal fun preview(song: Song?, queue: List<Song>, lyrics: List<LyricLine>, position: Double, playing: Boolean = true) {
+        this.song = song
+        this.queue = queue
+        this.lyrics = lyrics
+        lyricsLoading = false
+        isPlaying = playing
+        previewPosition = position
     }
 
     fun seek(seconds: Double) { controller?.seekTo((seconds * 1000).toLong()) }

@@ -29,6 +29,20 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // The backdrop library ships Java 21 bytecode, newer than the JDK that runs the build.
+                // Without a newer one the screenshots are left out; the other tests still run.
+                System.getenv("TEST_JAVA")?.let { java -> it.executable = java } ?: it.exclude("**/ScreenshotTest*")
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.systemProperty("roborazzi.test.record", "true")
+                // Lets a machine that Maven Central throttles fetch the Android runtime from a mirror.
+                System.getenv("ROBOLECTRIC_REPO")?.let { url -> it.systemProperty("robolectric.dependency.repo.url", url) }
+            }
+        }
+    }
 }
 
 dependencies {
@@ -48,6 +62,11 @@ dependencies {
     implementation("io.github.kyant0:backdrop:1.0.6")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.43.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.43.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 }
 

@@ -13,6 +13,12 @@ val Accent = Color(0xFFFA2D48)
 /** The spring Apple uses for sheets and most interface motion: quick to start, no visible bounce. */
 fun <T> smooth(stiffness: Float = 220f) = spring<T>(dampingRatio = 0.86f, stiffness = stiffness)
 
+/** A spring that settles in about [seconds] without overshooting, like SwiftUI's `spring(duration:bounce: 0)`. */
+fun <T> settle(seconds: Float = 0.5f) = spring<T>(dampingRatio = 1f, stiffness = (2 * Math.PI / seconds).let { (it * it).toFloat() })
+
+/** The springy motion of liquid glass: it overshoots and wobbles once before coming to rest. */
+fun <T> jelly(stiffness: Float = 420f) = spring<T>(dampingRatio = 0.5f, stiffness = stiffness)
+
 @Composable
 fun CloudMusicTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
