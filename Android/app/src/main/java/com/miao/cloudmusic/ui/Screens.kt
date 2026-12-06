@@ -118,6 +118,14 @@ fun LibraryScreen(padding: PaddingValues, onOpen: (Playlist) -> Unit) {
             }
         }
         Library.error?.let { item { Notice(it) } }
+        if (Library.profile == null && !Library.loading && Library.error != null) {
+            item {
+                PillButton("重新登录", Modifier.padding(horizontal = 20.dp)) {
+                    Library.signOut()
+                    signingIn = true
+                }
+            }
+        }
         if (Library.loading && Library.playlists.isEmpty()) item { Loading() }
         if (Library.created.isNotEmpty()) item { SectionTitle("创建的歌单") }
         items(Library.created, key = { it.id }) { PlaylistRow(it) { onOpen(it) } }
