@@ -249,7 +249,7 @@ fun SearchScreen(padding: PaddingValues, onAccount: () -> Unit) {
         coroutineScope {
             for (source in Source.entries) launch {
                 try {
-                    results[source] = if (source == Source.NetEase) api.search(submitted, limit = 20)
+                    results[source] = if (source == Source.NetEase) api.search(submitted)
                     else ExternalMusic.songs(submitted, source, Accounts.cookie(source))
                 } catch (failure: MusicException) {
                     errors[source] = failure.message ?: "搜索失败"
