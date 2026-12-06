@@ -101,7 +101,7 @@ class NetEase(cookie: String = "") {
             })
             val lists = page.array("playlist").mapNotNull(Playlist::from)
             all += lists
-            if (lists.isEmpty() || page.bool("more") != true) return all
+            if (lists.isEmpty() || page.bool("more") != true) return all.distinctBy { it.id }
         }
     }
 
