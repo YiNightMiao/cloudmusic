@@ -12,6 +12,7 @@ struct SearchView: View {
     @State private var generation = UUID()
     @State private var external: [MusicSource: [Song]] = [:]
     @State private var matching: Int?
+    private var accounts: ExternalAccounts { .shared }
 
     var body: some View {
         ScrollView {
@@ -47,10 +48,13 @@ struct SearchView: View {
                     }
                     ForEach([MusicSource.kugou, .qq], id: \.self) { source in
                         if let found = external[source], !found.isEmpty {
-                            SectionHeading(title: source.title, subtitle: "点按后在网易云查找同一首歌播放")
+                            SectionHeading(title: source.title, subtitle: accounts.isSignedIn(to: source)
+                                ? "已登录，直接播放" : "未登录时只能直接播放部分歌曲，其余在网易云查找同一首歌")
                             LazyVStack(spacing: 0) {
                                 ForEach(found) { song in
-                                    SongRow(song: song, isCurrent: false) { Task { await playMatch(for: song) } }
+                                    SongRow(song: song, isCurrent: player.song?.id == song.id) {
+                                        Task { await playExternal(song) }
+                                    }
                                         .opacity(matching == song.id ? 0.5 : 1)
                                     Divider().padding(.leading, 61)
                                 }
@@ -81,9 +85,10 @@ struct SearchView: View {
     private func searchOtherServices() async {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let token = generation
+        let session = accounts.cookies
         await withTaskGroup(of: (MusicSource, [Song]).self) { group in
             for source in [MusicSource.kugou, .qq] {
-                group.addTask { (source, (try? await ExternalSearch.songs(term, source: source)) ?? []) }
+                group.addTask { (source, (try? await ExternalMusic.songs(term, source: source, cookie: session[source] ?? "")) ?? []) }
             }
             for await (source, found) in group where token == generation && !Task.isCancelled {
                 external[source] = found
@@ -91,11 +96,15 @@ struct SearchView: View {
         }
     }
 
-    /// Other services refuse playback without their own login, so play the same song from NetEase.
-    private func playMatch(for song: Song) async {
+    /// Plays from the song's own service, or the same song from NetEase when that service withholds it.
+    private func playExternal(_ song: Song) async {
         guard let api = library.api, matching == nil else { return }
         matching = song.id
         defer { matching = nil }
+        if let stream = try? await ExternalMusic.streamURL(for: song, cookie: accounts.cookie(for: song.source)) {
+            player.play(song, queue: [song], api: api, stream: stream)
+            return
+        }
         do {
             let found = try await api.search("\(song.name) \(song.artists.first?.name ?? "")").songs ?? []
             let title = song.name.lowercased()
@@ -108,7 +117,9 @@ struct SearchView: View {
                     return !name.isEmpty && credit.contains(name)
                 })
             }) else {
-                error = "网易云没有找到「\(song.name)」。\(song.source.title)的歌曲需要登录该平台才能播放，云间暂不支持。"
+                error = accounts.isSignedIn(to: song.source)
+                    ? "\(song.source.title)没有提供「\(song.name)」的播放地址，网易云也没有找到这首歌。"
+                    : "「\(song.name)」需要登录\(song.source.title)才能播放，可在设置里登录。"
                 return
             }
             player.play(match, queue: [match], api: api)

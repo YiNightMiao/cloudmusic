@@ -173,7 +173,7 @@ struct SongRow: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("\(song.name)，\(song.artistName)")
-            .accessibilityHint(song.source == .netease ? "查看歌曲详情" : "在网易云查找并播放")
+            .accessibilityHint(song.source == .netease ? "查看歌曲详情" : "播放")
             if song.duration > 0 {
                 Text(formatTime(song.duration)).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
             }

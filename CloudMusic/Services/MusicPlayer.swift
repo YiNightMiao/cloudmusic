@@ -121,7 +121,8 @@ final class MusicPlayer {
         for (command, target) in remoteTargets { command.removeTarget(target) }
     }
 
-    func play(_ song: Song, queue: [Song], api: APIClient?) {
+    /// `stream` skips the address lookup when the caller has already resolved it.
+    func play(_ song: Song, queue: [Song], api: APIClient?, stream: URL? = nil) {
         loadTask?.cancel()
         lyricsTask?.cancel()
         player.pause()
@@ -136,9 +137,11 @@ final class MusicPlayer {
         artwork = nil
         error = nil
         isPlaying = false
+        let external = song.source != .netease
+        let session = external ? ExternalAccounts.shared.cookie(for: song.source) : ""
         isLoading = song.id > 0
-        isLoadingLyrics = song.id > 0 && api != nil
-        guard song.id > 0, let api else {
+        isLoadingLyrics = song.id > 0 && (api != nil || external)
+        guard song.id > 0, api != nil || external else {
             isLoading = false
             if isPreview {
                 lyrics = PreviewCatalog.lyrics
@@ -148,14 +151,20 @@ final class MusicPlayer {
             return
         }
         lyricsTask = Task { [weak self] in
-            let lyrics = (try? await api.lyrics(songID: song.id, artistNames: song.artists.map(\.name))) ?? []
+            let lyrics = (try? await external
+                ? ExternalMusic.lyrics(for: song, cookie: session)
+                : api?.lyrics(songID: song.id, artistNames: song.artists.map(\.name))) ?? []
             guard !Task.isCancelled else { return }
             self?.lyrics = lyrics
             self?.isLoadingLyrics = false
         }
         loadTask = Task { [weak self] in
             do {
-                let url = try await api.streamURL(songID: song.id)
+                let url: URL
+                if let stream { url = stream }
+                else if external { url = try await ExternalMusic.streamURL(for: song, cookie: session) }
+                else if let api { url = try await api.streamURL(songID: song.id) }
+                else { return }
                 try Task.checkCancellation()
                 guard let self else { return }
                 try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)

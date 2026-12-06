@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var error: String?
     @State private var showQR = false
     @State private var showSMS = false
+    @State private var signingIn: MusicSource?
+    private var accounts: ExternalAccounts { .shared }
     @AppStorage("showsLyricTranslation") private var showsLyricTranslation = true
 
     var body: some View {
@@ -36,6 +38,22 @@ struct SettingsView: View {
                         Button { showQR = true } label: { Label("扫码登录", systemImage: "qrcode") }
                         Button { showSMS = true } label: { Label("短信验证码登录", systemImage: "message") }
                     }
+                }
+                Section {
+                    ForEach([MusicSource.kugou, .qq], id: \.self) { source in
+                        if accounts.isSignedIn(to: source) {
+                            LabeledContent(source.title, value: "已登录")
+                            Button("退出\(source.title)", role: .destructive) { accounts.signOut(of: source) }
+                        } else {
+                            Button { signingIn = source } label: {
+                                Label("登录\(source.title)", systemImage: "person.badge.plus")
+                            }
+                        }
+                    }
+                } header: {
+                    Text("其他平台账号")
+                } footer: {
+                    Text("在各平台自己的网页上登录，登录状态只保存在本机钥匙串。登录后可以搜索并直接播放该平台的歌曲。")
                 }
                 Section {
                     Toggle(isOn: $showsLyricTranslation) {
@@ -91,6 +109,7 @@ struct SettingsView: View {
             .onAppear { address = library.serverAddress }
             .sheet(isPresented: $showQR) { QRLoginView() }
             .sheet(isPresented: $showSMS) { SMSLoginView() }
+            .sheet(item: $signingIn) { ExternalLoginView(source: $0) }
         }
     }
 }

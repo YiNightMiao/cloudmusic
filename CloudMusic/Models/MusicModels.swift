@@ -11,8 +11,10 @@ struct Album: Codable, Hashable, Sendable {
     let picUrl: String?
 }
 
-enum MusicSource: String, CaseIterable, Hashable, Sendable {
+enum MusicSource: String, CaseIterable, Hashable, Identifiable, Sendable {
     case netease, kugou, qq
+
+    var id: String { rawValue }
 
     var title: String {
         switch self {
@@ -31,6 +33,8 @@ struct Song: Decodable, Identifiable, Hashable, Sendable {
     let duration: Double
     var previewArtwork: String? = nil
     var source = MusicSource.netease
+    /// The song's identifier on its own service, for songs that are not from NetEase.
+    var key: String? = nil
 
     var artistName: String { artists.map(\.name).joined(separator: " / ") }
     var artworkURL: URL? { secureArtworkURL(album?.picUrl) }
@@ -63,6 +67,7 @@ struct Song: Decodable, Identifiable, Hashable, Sendable {
         self.album = Album(id: nil, name: album, picUrl: artwork)
         self.duration = duration
         self.source = source
+        self.key = key
     }
 
     init(id: Int, name: String, artist: String, album: String, artwork: String) {

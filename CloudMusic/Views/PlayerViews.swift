@@ -350,7 +350,7 @@ struct NowPlayingView: View {
                         Label(library.likedIDs.contains(song.id) ? "取消喜欢" : "喜欢",
                               systemImage: library.likedIDs.contains(song.id) ? "heart.fill" : "heart")
                     }
-                    .disabled(player.isPreview || library.updatingLikes.contains(song.id))
+                    .disabled(player.isPreview || song.source != .netease || library.updatingLikes.contains(song.id))
                     Button {
                         showSongDetails(SongDetails(song: song) { player.togglePlayback() })
                     } label: {
@@ -380,7 +380,7 @@ struct NowPlayingView: View {
                         .frame(width: 44, height: 44)
                         .contentTransition(.symbolEffect(.replace))
                 }
-                .disabled(player.isPreview || library.updatingLikes.contains(song.id))
+                .disabled(player.isPreview || song.source != .netease || library.updatingLikes.contains(song.id))
                 .opacity(player.isPreview ? 0.45 : 1)
                 .accessibilityLabel(library.likedIDs.contains(song.id) ? "取消喜欢" : "喜欢这首歌")
             }
