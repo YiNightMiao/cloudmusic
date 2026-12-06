@@ -86,7 +86,9 @@ object Player {
 
     fun toggle() {
         val player = controller ?: return
-        if (player.isPlaying) player.pause()
+        // While buffering `isPlaying` is false even though playback is requested, so pausing
+        // follows the request rather than the audio.
+        if (player.playWhenReady && player.playbackState != MediaPlayer.STATE_ENDED) player.pause()
         else {
             if (player.playbackState == MediaPlayer.STATE_IDLE) player.prepare()
             player.play()
@@ -126,7 +128,7 @@ object Player {
 
     private fun sync() {
         val player = controller ?: return
-        isPlaying = player.isPlaying
+        isPlaying = player.playWhenReady && player.playbackState != MediaPlayer.STATE_ENDED
         isBuffering = player.playbackState == MediaPlayer.STATE_BUFFERING
         val id = player.currentMediaItem?.mediaId?.toLongOrNull()
         val current = queue.firstOrNull { it.id == id }
