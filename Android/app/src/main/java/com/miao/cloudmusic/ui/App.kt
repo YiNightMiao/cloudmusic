@@ -157,18 +157,6 @@ fun App() {
                     TabBar(tab, backdrop) { tab = it; opened = null }
                 }
 
-                Player.error?.let { message ->
-                    LaunchedEffect(message) {
-                        kotlinx.coroutines.delay(4000)
-                        Player.error = null
-                    }
-                    Text(
-                        message, Modifier.align(Alignment.TopCenter).padding(top = 56.dp, start = 24.dp, end = 24.dp)
-                            .clip(CircleShape).glass(backdrop, CircleShape).padding(horizontal = 18.dp, vertical = 10.dp),
-                        fontSize = 14.sp,
-                    )
-                }
-
                 if (song != null && expansion.value > 0.001f) {
                     NowPlaying(
                         song,
@@ -184,6 +172,18 @@ fun App() {
                                 Orientation.Vertical,
                                 onDragStopped = { velocity -> settle(if (velocity > 900f || expansion.value < 0.72f) 0f else 1f, velocity) },
                             ),
+                    )
+                }
+
+                Player.error?.let { message ->
+                    LaunchedEffect(message) {
+                        kotlinx.coroutines.delay(4000)
+                        Player.error = null
+                    }
+                    Text(
+                        message, Modifier.align(Alignment.TopCenter).padding(top = 56.dp, start = 24.dp, end = 24.dp)
+                            .clip(CircleShape).glass(backdrop, CircleShape).padding(horizontal = 18.dp, vertical = 10.dp),
+                        fontSize = 14.sp,
                     )
                 }
             }
