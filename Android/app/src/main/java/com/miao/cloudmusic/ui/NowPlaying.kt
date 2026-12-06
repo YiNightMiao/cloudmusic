@@ -98,10 +98,8 @@ fun NowPlaying(song: Song, modifier: Modifier = Modifier, pull: PlayerPull? = nu
     val playing = Player.isPlaying
     // While lyrics play untouched the controls step aside, as they do in Apple Music.
     LaunchedEffect(panel, playing, activity) {
-        if (panel != Panel.Lyrics || !playing) {
-            controlsHidden = false
-            return@LaunchedEffect
-        }
+        controlsHidden = false
+        if (panel != Panel.Lyrics || !playing) return@LaunchedEffect
         delay(4000)
         controlsHidden = true
     }
