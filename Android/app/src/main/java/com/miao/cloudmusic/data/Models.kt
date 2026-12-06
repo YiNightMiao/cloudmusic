@@ -52,7 +52,8 @@ data class Song(
      */
     fun isRecording(name: String, artist: String, duration: Double): Boolean =
         this.name.trim().equals(name.trim(), ignoreCase = true) &&
-            (artist.isBlank() || artists.any { it.trim().equals(artist.trim(), ignoreCase = true) }) &&
+            // Lead to lead: a guest on one track may be the lead of another with the same title.
+            (artist.isBlank() || artists.firstOrNull().orEmpty().trim().equals(artist.trim(), ignoreCase = true)) &&
             (duration <= 0 || this.duration <= 0 || kotlin.math.abs(this.duration - duration) <= 3)
 
     companion object {
