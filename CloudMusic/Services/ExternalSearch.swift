@@ -25,7 +25,7 @@ enum ExternalSearch {
         var components = URLComponents(string: "https://complexsearch.kugou.com/v2/search/song")!
         components.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) }
             + [URLQueryItem(name: "signature", value: signature)]
-        let response: KugouResponse = try await fetch(components.url!, referer: "https://www.kugou.com/")
+        let response: KugouResponse = try await fetch(literalPlus(components), referer: "https://www.kugou.com/")
         return (response.data?.lists ?? []).compactMap { item in
             guard let key = item.FileHash, !key.isEmpty, let name = item.SongName else { return nil }
             return Song(source: .kugou, key: key, name: name,
@@ -40,13 +40,20 @@ enum ExternalSearch {
     private static func qq(_ keywords: String) async throws -> [Song] {
         var components = URLComponents(string: "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg")!
         components.queryItems = [URLQueryItem(name: "key", value: keywords), URLQueryItem(name: "format", value: "json")]
-        let response: QQResponse = try await fetch(components.url!, referer: "https://y.qq.com/")
+        let response: QQResponse = try await fetch(literalPlus(components), referer: "https://y.qq.com/")
         return (response.data?.song?.itemlist ?? []).compactMap { item in
             guard let key = item.mid, !key.isEmpty, let name = item.name else { return nil }
             return Song(source: .qq, key: key, name: name,
                         artists: (item.singer ?? "").split(separator: "/").map(String.init),
                         album: nil, artwork: nil, duration: 0)
         }
+    }
+
+    /// `URLComponents` leaves "+" as is, and servers read that as a space.
+    private static func literalPlus(_ components: URLComponents) -> URL {
+        var components = components
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return components.url!
     }
 
     private static func fetch<T: Decodable>(_ url: URL, referer: String) async throws -> T {
