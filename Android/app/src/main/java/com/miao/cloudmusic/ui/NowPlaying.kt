@@ -56,6 +56,11 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -188,6 +193,14 @@ private fun Scrubber(modifier: Modifier = Modifier) {
     val thickness by animateFloatAsState(if (scrubbing != null) 14f else 7f, smooth(400f), label = "thickness")
     Column(
         modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+            .semantics {
+                contentDescription = "播放进度"
+                progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..duration.coerceAtLeast(0.001f))
+                setProgress { target ->
+                    Player.seek(target.coerceIn(0f, duration).toDouble())
+                    true
+                }
+            }
             .pointerInput(duration) {
                 detectHorizontalDragGestures(
                     onDragStart = { scrubbing = position },
