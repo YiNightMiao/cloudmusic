@@ -437,7 +437,10 @@ private fun ExternalLogin(source: Source, onClose: () -> Unit) {
                         // Both sites only offer their full sign-in dialog to desktop browsers.
                         settings.userAgentString = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
                         settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
+                        // 酷狗 lays out 1000 points of content inside a much wider page, so fitting the
+                        // whole page leaves it small with a blank strip. Fit the content instead.
+                        if (source == Source.Kugou) setInitialScale(context.resources.displayMetrics.widthPixels * 100 / 1000)
+                        else settings.loadWithOverviewMode = true
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         cookies.setAcceptThirdPartyCookies(this, true)
