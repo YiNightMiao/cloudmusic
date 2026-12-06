@@ -315,6 +315,8 @@ fun SettingsSheet(onClose: () -> Unit) {
             ) { Icon(Icons.Rounded.Close, null, Modifier.size(18.dp)) }
         }
         val profile = Library.profile
+        val api = Library.api
+        LaunchedEffect(api) { Library.refresh() }
         if (Library.hasSession) {
             Row(
                 Modifier.padding(20.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.background).padding(16.dp),
