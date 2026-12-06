@@ -88,3 +88,15 @@ build/CoreChecks
 
 - [NeteaseCloudMusicApi Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)，MIT，独立运行的配套 Node.js 服务。
 - 内置网络层基于 [NeteaseCloudMusicAPI-Swift](https://github.com/Lincb522/NeteaseCloudMusicAPI-Swift/tree/8626b8fe628144e051dd9e07180850d253c808f2) 的 MIT 源码，仅嵌入请求、会话与协议加密部分。iOS App 使用 Apple 系统框架。
+
+## Android
+
+`Android/` 是 Jetpack Compose 写的安卓版云间，直接连接网易云（不需要自建服务）。支持 Android 13 及以上，液态玻璃使用 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Apache 2.0）。
+
+```sh
+cd Android
+./gradlew assembleRelease   # 生成 app/build/outputs/apk/release/app-release.apk
+./gradlew testDebugUnitTest # 歌词解析和游客接口检查（需要网络）
+```
+
+发布版暂用调试密钥签名，可直接安装；上架应用商店前需要换成自己的签名。
