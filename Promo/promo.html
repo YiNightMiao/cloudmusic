@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>云间宣传片</title>
+<link rel="stylesheet" href="../Website/style.css">
+<style>
+  html, body { width: 1920px; height: 1080px; overflow: hidden; }
+  html { background: #000; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .aurora { position: absolute; opacity: .55; }
+  .aurora i { width: 1100px; height: 1100px; }
+  .scene { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; opacity: 0; will-change: transform, opacity, filter; }
+  .big { font-size: 150px; font-weight: 700; letter-spacing: -.04em; line-height: 1.08; }
+  .mid { font-size: 92px; font-weight: 700; letter-spacing: -.035em; line-height: 1.12; }
+  .sub { font-size: 38px; color: #c7c7cc; margin-top: 26px; }
+  #s1 img { width: 230px; border-radius: 52px; margin: 0 auto 44px; box-shadow: 0 40px 100px rgba(255,55,95,.45); }
+  #s2 .words { text-align: left; width: 1240px; }
+  #s2 .line { font-size: 104px; padding: 16px 0; filter: none; opacity: 1; transform: none; }
+  #s2 .line.right { text-align: right; }
+  #s3 .stage { width: 1920px; height: 900px; margin: 0; }
+  #s3 .phone { width: 360px; top: 60px; }
+  #s3 .caption, #s4 .caption { position: absolute; left: 0; right: 0; bottom: 70px; font-size: 54px; font-weight: 700; letter-spacing: -.02em; }
+  #s3 .mini { width: 520px; bottom: 150px; }
+  #s4 .ipad { width: 1150px; max-width: none; margin: -90px auto 0; }
+  #s5 .searchbox { width: 900px; max-width: none; font-size: 40px; padding: 26px 40px; margin: 40px auto 0; min-height: 0; }
+  #s5 .searchbox svg { width: 44px; } #s5 .caret { height: 46px; width: 3px; }
+  #s5 .sources { width: 1400px; margin: 40px auto 0; gap: 28px; }
+  #s5 .source { padding: 34px; font-size: 28px; } #s5 .source b { font-size: 32px; }
+  #s6 img { width: 170px; border-radius: 38px; margin: 0 auto 36px; }
+  #s6 .url { font-size: 34px; color: #8e8e93; margin-top: 40px; }
+</style>
+<body>
+<div class="aurora"><i></i><i></i><i></i><i></i></div>
+
+<div class="scene" id="s1"><div><img src="../Website/assets/icon.png" alt=""><div class="big">云间</div><div class="sub">你的网易云。换一种听法。</div></div></div>
+
+<div class="scene" id="s2"><div class="words">
+  <div class="line" data-start="0.3" data-pace="0.17">每个字，都踩在拍子上</div>
+  <div class="line right" data-start="2.4" data-pace="0.17">两个人唱，分列左右</div>
+</div></div>
+
+<div class="scene" id="s3">
+  <div class="stage in">
+    <figure class="phone side left"><img src="../Website/assets/home-state.jpg" alt=""></figure>
+    <figure class="phone center"><img src="../Website/assets/lyrics.jpg" alt=""></figure>
+    <figure class="phone side right"><img src="../Website/assets/player.jpg" alt=""></figure>
+    <div class="floating glass mini"><img src="../Website/assets/dusk.jpg" alt=""><div><b>风经过的地方</b><span>云间音乐</span></div>
+      <svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg><svg viewBox="0 0 24 24"><path d="M4 5l8 7-8 7zM12 5l8 7-8 7z"/></svg></div>
+  </div>
+  <div class="caption">液态玻璃，悬浮其上</div>
+</div>
+
+<div class="scene" id="s4"><div><div class="ipad"><img src="../Website/assets/ipad.jpg" alt=""></div></div><div class="caption">iPhone · iPad · Apple Watch</div></div>
+
+<div class="scene" id="s5"><div>
+  <div class="mid">一个搜索框，三个曲库</div>
+  <div class="searchbox glass"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg><span id="typed"></span><i class="caret"></i></div>
+  <div class="sources">
+    <div class="source glass" style="--c:#ff3b5c"><b>网易云音乐</b><span>晴天 · 周杰伦</span></div>
+    <div class="source glass" style="--c:#2ea7ff"><b>酷狗音乐</b><span>晴天 · 周杰伦</span></div>
+    <div class="source glass" style="--c:#31d07a"><b>QQ 音乐</b><span>晴天 · 周杰伦</span></div>
+  </div>
+</div></div>
+
+<div class="scene" id="s6"><div><img src="../Website/assets/icon.png" alt=""><div class="big">现在就听。</div><div class="url">github.com/YiNightMiao/cloudmusic</div></div></div>
+
+<script>
+// Every frame is a pure function of t (seconds), so the film renders identically each time.
+const DURATION = 21;
+const clamp = (x) => Math.min(1, Math.max(0, x));
+const ease = (x) => 1 - Math.pow(1 - clamp(x), 4);
+const span = (t, from, to) => clamp((t - from) / (to - from));
+const $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)];
+const scenes = [["#s1", 0, 3.2], ["#s2", 3.2, 8], ["#s3", 8, 12], ["#s4", 12, 15.2], ["#s5", 15.2, 18.6], ["#s6", 18.6, 21.5]];
+
+$$("#s2 .line").forEach((line) => {
+  line.innerHTML = [...line.textContent].map((glyph) => `<span class="ch">${glyph}</span>`).join("");
+});
+
+function seek(t) {
+  $$(".aurora i").forEach((blob, i) => {
+    const a = t * 0.22 + i * 1.7;
+    blob.style.transform = `translate(${Math.cos(a) * 260}px, ${Math.sin(a * 1.3) * 180}px) scale(${1 + Math.sin(a) * 0.15})`;
+  });
+  for (const [id, from, to] of scenes) {
+    const enter = ease(span(t, from, from + 0.7)), leave = ease(span(t, to - 0.45, to));
+    const node = $(id);
+    node.style.opacity = t < from || t > to ? 0 : enter * (1 - leave);
+    node.style.filter = `blur(${(1 - enter) * 24 + leave * 18}px)`;
+    node.style.transform = `scale(${0.94 + enter * 0.06 + leave * 0.05})`;
+  }
+  // 2: word-timed lyric sweep with a small lift
+  const t2 = t - 3.2;
+  $$("#s2 .line").forEach((line) => {
+    const start = +line.dataset.start, pace = +line.dataset.pace;
+    [...line.children].forEach((glyph, i) => {
+      const p = span(t2, start + i * pace, start + (i + 1) * pace);
+      glyph.style.setProperty("--p", p * 1.36);
+      glyph.style.setProperty("--l", ease(p) * 2.4);
+    });
+  });
+  // 3: phones fan out, mini player floats up
+  const fan = ease(span(t, 8.2, 9.6)), drift = span(t, 8, 12);
+  $("#s3 .center").style.transform = `translate3d(-50%, ${(1 - fan) * 140 - drift * 20}px, 0)`;
+  $("#s3 .left").style.transform = `translate3d(calc(-50% - ${fan * 400}px), ${60 + (1 - fan) * 160}px, ${-160 * fan}px) rotateY(${fan * 24}deg)`;
+  $("#s3 .right").style.transform = `translate3d(calc(-50% + ${fan * 400}px), ${60 + (1 - fan) * 160}px, ${-160 * fan}px) rotateY(${-fan * 24}deg)`;
+  const pop = ease(span(t, 9.4, 10.4));
+  $("#s3 .mini").style.transform = `translate3d(-50%, ${(1 - pop) * 90}px, 0) scale(${0.85 + pop * 0.15})`;
+  $("#s3 .mini").style.opacity = pop;
+  $("#s3 .caption").style.opacity = ease(span(t, 9.8, 10.6));
+  // 4: iPad tilts upright
+  const up = ease(span(t, 12.1, 14));
+  $("#s4 .ipad").style.transform = `perspective(1600px) rotateX(${(1 - up) * 34}deg) scale(${0.8 + up * 0.14})`;
+  $("#s4 .caption").style.opacity = ease(span(t, 13, 13.8));
+  // 5: typing, then the three sources arrive in turn
+  const word = "晴天";
+  $("#typed").textContent = word.slice(0, Math.floor(span(t, 15.9, 16.5) * word.length + 0.001));
+  $(".caret").style.opacity = Math.floor(t * 2) % 2 ? 0 : 1;
+  $$("#s5 .source").forEach((card, i) => {
+    const arrive = ease(span(t, 16.6 + i * 0.22, 17.3 + i * 0.22));
+    card.style.opacity = arrive;
+    card.style.transform = `translateY(${(1 - arrive) * 60}px)`;
+  });
+}
+window.seek = seek;
+window.DURATION = DURATION;
+// Opened directly in a browser, it simply plays.
+if (!navigator.webdriver) { const begin = performance.now(); (function loop(now) { seek(((now - begin) / 1000) % DURATION); requestAnimationFrame(loop); })(begin); }
+</script>
+</body>
+</html>
