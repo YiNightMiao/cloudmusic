@@ -54,7 +54,10 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player).setSessionActivity(open).build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+    // Only CloudMusic itself and trusted system controllers (notification, lock screen, Bluetooth)
+    // may connect, so other apps cannot replace the queue.
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) =
+        session.takeIf { controllerInfo.packageName == packageName || controllerInfo.isTrusted }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
