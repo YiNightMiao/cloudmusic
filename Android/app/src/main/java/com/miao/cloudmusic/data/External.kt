@@ -83,6 +83,18 @@ object ExternalMusic {
         return found.firstOrNull { it.isRecording(name, artist, duration) }
     }
 
+    /** A stream of the same recording from 酷狗 or QQ 音乐, for a song NetEase will not play. */
+    suspend fun streamElsewhere(name: String, artist: String, duration: Double, cookie: (Source) -> String): String? {
+        for (source in listOf(Source.Kugou, Source.QQ)) {
+            val address = try {
+                val match = songs("$name $artist".trim(), source, cookie(source)).firstOrNull { it.isRecording(name, artist, duration) }
+                match?.key?.let { streamUrl(source, it, cookie(source)) }
+            } catch (_: MusicException) { null }
+            if (address != null) return address
+        }
+        return null
+    }
+
     private fun unavailable(source: Source) = MusicException("${source.title}没有提供这首歌的播放地址。")
 
     // 酷狗

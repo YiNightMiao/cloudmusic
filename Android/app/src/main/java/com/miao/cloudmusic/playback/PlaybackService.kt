@@ -89,16 +89,22 @@ class PlaybackService : MediaSessionService() {
         private suspend fun resolve(uri: Uri): String? {
             val source = Source.entries.firstOrNull { it.name == uri.authority } ?: throw MusicException("无法识别这首歌。")
             val key = uri.lastPathSegment ?: throw MusicException("无法识别这首歌。")
-            if (source == Source.NetEase) return Library.api.streamUrl(key.toLong())
+            val name = uri.getQueryParameter("name").orEmpty()
+            val artist = uri.getQueryParameter("artist").orEmpty()
+            val seconds = uri.getQueryParameter("seconds")?.toDoubleOrNull() ?: 0.0
+            // Whichever service lists a song, another one may be the only one that will play it.
+            if (source == Source.NetEase) {
+                val own = try { Library.api.streamUrl(key.toLong()) } catch (failure: MusicException) {
+                    return ExternalMusic.streamElsewhere(name, artist, seconds, Accounts::cookie) ?: throw failure
+                }
+                return own ?: ExternalMusic.streamElsewhere(name, artist, seconds, Accounts::cookie)
+            }
             return try {
                 ExternalMusic.streamUrl(source, key, Accounts.cookie(source))
             } catch (failure: MusicException) {
                 // Other services withhold most streams without a login, so the same recording on
                 // NetEase stands in when there is one.
-                val match = ExternalMusic.onNetEase(
-                    Library.api, uri.getQueryParameter("name").orEmpty(), uri.getQueryParameter("artist").orEmpty(),
-                    uri.getQueryParameter("seconds")?.toDoubleOrNull() ?: 0.0,
-                )
+                val match = ExternalMusic.onNetEase(Library.api, name, artist, seconds)
                 match?.let { Library.api.streamUrl(it.id) } ?: throw failure
             }
         }
