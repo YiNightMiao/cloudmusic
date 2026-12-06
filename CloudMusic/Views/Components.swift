@@ -163,7 +163,8 @@ struct SongRow: View {
         HStack(spacing: 13) {
             Artwork(url: song.artworkURL, asset: song.previewArtwork, radius: 6, pixelSize: 160)
                 .frame(width: 48, height: 48)
-            Button { showSongDetails(SongDetails(song: song, play: action)) } label: {
+            // Details load from NetEase, which knows nothing about a song found on another service.
+            Button { song.source == .netease ? showSongDetails(SongDetails(song: song, play: action)) : action() } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(song.name).font(.body).foregroundStyle(isCurrent ? Theme.accent : .primary).lineLimit(1)
                     Text(song.artistName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -172,7 +173,7 @@ struct SongRow: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("\(song.name)，\(song.artistName)")
-            .accessibilityHint("查看歌曲详情")
+            .accessibilityHint(song.source == .netease ? "查看歌曲详情" : "播放")
             if song.duration > 0 {
                 Text(formatTime(song.duration)).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
             }

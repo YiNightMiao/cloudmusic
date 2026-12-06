@@ -11,6 +11,20 @@ struct Album: Codable, Hashable, Sendable {
     let picUrl: String?
 }
 
+enum MusicSource: String, CaseIterable, Hashable, Identifiable, Sendable {
+    case netease, kugou, qq
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .netease: "网易云音乐"
+        case .kugou: "酷狗音乐"
+        case .qq: "QQ 音乐"
+        }
+    }
+}
+
 struct Song: Decodable, Identifiable, Hashable, Sendable {
     let id: Int
     let name: String
@@ -18,6 +32,9 @@ struct Song: Decodable, Identifiable, Hashable, Sendable {
     let album: Album?
     let duration: Double
     var previewArtwork: String? = nil
+    var source = MusicSource.netease
+    /// The song's identifier on its own service, for songs that are not from NetEase.
+    var key: String? = nil
 
     var artistName: String { artists.map(\.name).joined(separator: " / ") }
     var artworkURL: URL? { secureArtworkURL(album?.picUrl) }
@@ -36,6 +53,21 @@ struct Song: Decodable, Identifiable, Hashable, Sendable {
             ?? values.decodeIfPresent(Album.self, forKey: .album)
         duration = (try values.decodeIfPresent(Double.self, forKey: .dt)
             ?? values.decodeIfPresent(Double.self, forKey: .duration) ?? 0) / 1000
+    }
+
+    /// A search result from another service. `key` is that service's own song identifier.
+    init(source: MusicSource, key: String, name: String, artists: [String], album: String?,
+         artwork: String?, duration: Double) {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in "\(source.rawValue):\(key)".utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+        // Above every NetEase song ID, so results from different services never collide.
+        id = Int(hash >> 4) | (1 << 60)
+        self.name = name
+        self.artists = artists.map { Artist(id: nil, name: $0) }
+        self.album = Album(id: nil, name: album, picUrl: artwork)
+        self.duration = duration
+        self.source = source
+        self.key = key
     }
 
     init(id: Int, name: String, artist: String, album: String, artwork: String) {
