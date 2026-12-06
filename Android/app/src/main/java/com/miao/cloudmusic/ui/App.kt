@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.miao.cloudmusic.data.Library
 import com.miao.cloudmusic.data.Playlist
 import com.miao.cloudmusic.data.Song
 import com.miao.cloudmusic.playback.Player
@@ -133,6 +134,9 @@ fun App() {
                 }
                 val stack = stacks[tab]
                 LaunchedEffect(song == null) { if (song == null) expansion.snapTo(0f) }
+                // Pages opened from one account's library must not outlive that account.
+                val account = Library.api
+                LaunchedEffect(account) { stacks[2].clear() }
                 BackHandler(expansion.targetValue > 0.5f || settings || stack.isNotEmpty() || minimized) {
                     when {
                         expansion.targetValue > 0.5f -> settle(false)
