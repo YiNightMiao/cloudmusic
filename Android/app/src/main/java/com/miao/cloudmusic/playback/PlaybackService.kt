@@ -79,10 +79,11 @@ class PlaybackService : MediaSessionService() {
     companion object {
         const val SCHEME = "cloudmusic"
 
-        /** `cloudmusic://<service>/<identifier>`, with the title and artist for finding the song elsewhere. */
+        /** `cloudmusic://<service>/<identifier>`, with the title, artist and length for finding the song elsewhere. */
         fun address(song: Song): Uri = Uri.Builder().scheme(SCHEME).authority(song.source.name)
             .appendPath(song.key ?: song.id.toString())
             .appendQueryParameter("name", song.name).appendQueryParameter("artist", song.artists.firstOrNull().orEmpty())
+            .appendQueryParameter("seconds", song.duration.toString())
             .build()
 
         private suspend fun resolve(uri: Uri): String? {
@@ -94,10 +95,10 @@ class PlaybackService : MediaSessionService() {
             } catch (failure: MusicException) {
                 // Other services withhold most streams without a login, so the same recording on
                 // NetEase stands in when there is one.
-                val name = uri.getQueryParameter("name").orEmpty()
-                val artist = uri.getQueryParameter("artist").orEmpty()
-                val match = runCatching { Library.api.search("$name $artist".trim(), limit = 10) }.getOrDefault(emptyList())
-                    .firstOrNull { it.name.equals(name, ignoreCase = true) && (artist.isEmpty() || it.artists.any { other -> other.equals(artist, ignoreCase = true) }) }
+                val match = ExternalMusic.onNetEase(
+                    Library.api, uri.getQueryParameter("name").orEmpty(), uri.getQueryParameter("artist").orEmpty(),
+                    uri.getQueryParameter("seconds")?.toDoubleOrNull() ?: 0.0,
+                )
                 match?.let { Library.api.streamUrl(it.id) } ?: throw failure
             }
         }
