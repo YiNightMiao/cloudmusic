@@ -234,7 +234,7 @@ fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
 fun SearchScreen(padding: PaddingValues, onAccount: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
-    // One search box asks every service at once; each answers into its own section.
+    // One search box asks every service at once.
     val results = remember { mutableStateMapOf<Source, List<Song>>() }
     val errors = remember { mutableStateMapOf<Source, String>() }
     var loading by remember { mutableStateOf(false) }
@@ -258,7 +258,13 @@ fun SearchScreen(padding: PaddingValues, onAccount: () -> Unit) {
         }
         loading = false
     }
-    val songs = Source.entries.flatMap { results[it].orEmpty() }
+    // One list for all services: each one's results keep their own order and take turns, and a song
+    // several services have is listed once, from the first that offered it.
+    val songs = remember(results.toMap()) {
+        val longest = results.values.maxOfOrNull { it.size } ?: 0
+        (0 until longest).flatMap { rank -> Source.entries.mapNotNull { results[it]?.getOrNull(rank) } }
+            .distinctBy { it.name.trim().lowercase() to it.artists.firstOrNull().orEmpty().trim().lowercase() }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
         item { PageHeader("搜索", onAccount, Modifier.statusBarsPadding().padding(top = 6.dp)) }
         item {
@@ -286,15 +292,9 @@ fun SearchScreen(padding: PaddingValues, onAccount: () -> Unit) {
         if (!loading && errors.isEmpty() && submitted.isNotBlank() && songs.isEmpty()) item {
             EmptyState(Icons.Rounded.Search, "没有结果", "没有找到“$submitted”。", Modifier.padding(top = 60.dp))
         }
-        for (source in Source.entries) {
-            val found = results[source].orEmpty()
-            val failure = errors[source]
-            if (found.isEmpty() && failure == null) continue
-            item(key = source.name) { SectionTitle(source.title, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)) }
-            failure?.let { item(key = source.name + "!") { Notice(it) } }
-            // Tapping a result queues the results of that service only.
-            items(found, key = { it.id }) { SongRow(it, found) }
-        }
+        // A service that failed is named only when nothing else answered for it to hide behind.
+        if (!loading && songs.isEmpty()) errors.values.firstOrNull()?.let { item { Notice(it) } }
+        items(songs, key = { it.id }) { SongRow(it, songs, showSource = true) }
     }
 }
 

@@ -84,7 +84,7 @@ fun clock(seconds: Float): String {
 }
 
 @Composable
-fun SongRow(song: Song, queue: List<Song>, modifier: Modifier = Modifier) {
+fun SongRow(song: Song, queue: List<Song>, modifier: Modifier = Modifier, showSource: Boolean = false) {
     val current = Player.song?.id == song.id
     Column(modifier.fillMaxWidth().pressable({ Player.play(song, queue) }, 0.98f)) {
         Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -95,10 +95,19 @@ fun SongRow(song: Song, queue: List<Song>, modifier: Modifier = Modifier) {
                     song.name, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (current) Accent else MaterialTheme.colorScheme.onBackground,
                 )
-                Text(
-                    song.artistName, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (showSource) Text(
+                        song.source.title.removeSuffix("音乐").trim(),
+                        Modifier.padding(end = 6.dp).clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f)).padding(horizontal = 5.dp, vertical = 1.dp),
+                        fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        song.artistName, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             if (song.duration > 0) {
                 Text(clock(song.duration.toFloat()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
