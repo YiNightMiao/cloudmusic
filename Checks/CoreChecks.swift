@@ -41,6 +41,163 @@ struct CoreChecks {
         precondition(composed[0].sungCharacters(at: 1.25) == 1 && composed[0].sungCharacters(at: 3) == 4)
         print("PASS word-timed lyrics, translation matching and sung progress")
 
+        let withRest = LyricLine(time: 2, text: "等你", words: [
+            LyricWord(start: 2, duration: 0.5, text: "等"),
+            LyricWord(start: 3.5, duration: 1.5, text: "你")
+        ])
+        let timed = withRest.karaokeSegments(estimatedDuration: 5)
+        precondition(timed == withRest.words)
+        precondition(timed[0].progress(at: 3) == 1 && timed[1].progress(at: 3) == 0)
+        precondition(timed[1].progress(at: 4.25) == 0.5)
+        let untimed = LyricLine(time: 2, text: "等一等， 再出发")
+        let estimated = untimed.karaokeSegments(estimatedDuration: 4)
+        precondition(estimated.count == 2 && estimated.map(\.text).joined() == untimed.text)
+        precondition(estimated[0].start + estimated[0].duration < estimated[1].start)
+        precondition(abs(estimated[1].start + estimated[1].duration - 6) < 0.001)
+        print("PASS held lyric notes, timed rests and estimated phrase breaks")
+
+        let duetLRC = """
+        [00:01.00](First Singer)
+        [00:01.00]Hello (again)
+        [00:03.00](Second Singer)
+        [00:03.10]Your turn
+        [00:05.00](Second Singer & First Singer)
+        [00:05.10]Together
+        """
+        let duetYRC = """
+        [900,200](900,200,0)（First Singer）
+        [1100,500](1100,200,0)Hello (1300,300,0)(again)
+        [3000,100](3000,100,0)（Second Singer）
+        [3100,500](3100,500,0)Your turn
+        [5000,100](5000,100,0)（First Singer & Second Singer）
+        [5100,500](5100,500,0)Together
+        """
+        let singers = ["First Singer", "Second Singer"]
+        let plainDuet = LyricParser.compose(lrc: duetLRC, translation: "[00:03.10]你来唱",
+                                          words: nil, artistNames: singers)
+        precondition(plainDuet.map(\.vocalPart) == [.first, .second, .together])
+        precondition(plainDuet[0].text == "Hello (again)" && plainDuet[1].translation == "你来唱")
+        let timedRows = LyricParser.parseWords(duetYRC)
+        precondition(timedRows[1].text == plainDuet[0].text && timedRows[1].words.count == 2)
+        let timedDuet = LyricParser.compose(lrc: duetLRC, translation: nil,
+                                           words: duetYRC, artistNames: singers)
+        precondition(timedDuet.map(\.vocalPart) == [.first, .second, .together])
+        precondition(timedDuet[0].words == timedRows[1].words)
+        let unmarkedYRC = duetYRC.split(separator: "\n").filter { !$0.contains("（") }.joined(separator: "\n")
+        let fallbackDuet = LyricParser.compose(lrc: duetLRC, translation: nil,
+                                               words: unmarkedYRC, artistNames: singers)
+        precondition(fallbackDuet == timedDuet)
+        let unmatchedYRC = unmarkedYRC.replacingOccurrences(of: "Your turn", with: "Your turn!")
+        let unmatchedDuet = LyricParser.compose(lrc: duetLRC, translation: nil, words: unmatchedYRC, artistNames: singers)
+        precondition(unmatchedDuet.map(\.vocalPart) == [.first, nil, .together],
+                     "An inferred cue must label only rows with a plain-text match")
+        let partialYRC = duetYRC.split(separator: "\n").filter { !$0.hasPrefix("[3000,100]") }.joined(separator: "\n")
+        let partialDuet = LyricParser.compose(lrc: duetLRC, translation: nil,
+                                              words: partialYRC, artistNames: singers)
+        precondition(partialDuet == timedDuet)
+        let conflictingYRC = partialYRC.replacingOccurrences(of: "（First Singer）", with: "（Second Singer）")
+        let conflictingLRC = duetLRC.replacingOccurrences(of: "[00:03.00](Second Singer)\n", with: "")
+        let conflictingDuet = LyricParser.compose(lrc: conflictingLRC, translation: nil,
+                                                  words: conflictingYRC, artistNames: singers)
+        precondition(conflictingDuet.map(\.vocalPart) == [.second, .second, .together],
+                     "An older plain cue must not undo an explicit timed handoff")
+        let unmatchedHandoffYRC = conflictingYRC
+            .replacingOccurrences(of: "Hello (1300,300,0)(again)", with: "Hello!")
+            .replacingOccurrences(of: "[5000,100](5000,100,0)（First Singer & Second Singer）\n", with: "")
+        let unmatchedHandoff = LyricParser.compose(lrc: conflictingLRC, translation: nil,
+                                                   words: unmatchedHandoffYRC, artistNames: singers)
+        precondition(unmatchedHandoff.first?.text == "Hello!" && unmatchedHandoff.map(\.vocalPart) == [.second, .second, .together],
+                     "A timed handoff also holds when its first row has no plain-text match")
+        let shiftedHandoff = LyricParser.compose(
+            lrc: "[00:01.00](First Singer)\n[00:01.10]Hello\n[00:01.50](Second Singer)\n[00:02.00]Your turn",
+            translation: nil,
+            words: "[1750,100](1750,100,0)（First Singer）\n[1850,200](1850,200,0)Hello!\n[2750,200](2750,200,0)Your turn",
+            artistNames: singers)
+        precondition(shiftedHandoff.map(\.vocalPart) == [.first, .second],
+                     "A nearby text match aligns clocks when a timed handoff has no text match")
+        let shiftedConflict = LyricParser.compose(
+            lrc: "[00:01.00](Second Singer)\n[00:01.10]Hello\n[00:02.00]Your turn",
+            translation: nil,
+            words: "[250,100](250,100,0)（First Singer）\n[350,200](350,200,0)Hello!\n[1250,200](1250,200,0)Your turn",
+            artistNames: singers)
+        precondition(shiftedConflict.map(\.vocalPart) == [.first, .first],
+                     "A shifted clock must not let an older plain cue override a timed handoff")
+        let delayedFirstRow = LyricParser.compose(
+            lrc: "[00:01.00](First Singer)\n[00:01.35]Hello\n[00:01.50](Second Singer)\n[00:02.00]Your turn",
+            translation: nil,
+            words: "[800,100](800,100,0)（First Singer）\n[1400,200](1400,200,0)Hello!\n[1800,200](1800,200,0)Your turn",
+            artistNames: singers)
+        precondition(delayedFirstRow.map(\.vocalPart) == [.first, .second],
+                     "A plain cue after the timed marker stays eligible during the lead-in")
+        let untaggedRepeat = LyricParser.compose(
+            lrc: "[00:01.10]Oh\n[00:01.30](Second Singer)\n[00:01.90]Oh\n[00:02.20]Stay",
+            translation: nil,
+            words: "[1350,100](1350,100,0)（First Singer）\n[1450,200](1450,200,0)Oh\n[2200,200](2200,200,0)Stay",
+            artistNames: singers)
+        precondition(untaggedRepeat.map(\.vocalPart) == [.first, .first],
+                     "An untagged repeat cannot bypass the timed handoff boundary")
+        let taggedRepeat = LyricParser.compose(
+            lrc: "[00:01.00](First Singer)\n[00:01.10]Oh\n[00:01.50](Second Singer)\n[00:01.60]Oh\n[00:02.00]Your turn",
+            translation: nil,
+            words: "[800,100](800,100,0)（First Singer）\n[1400,200](1400,200,0)Oh\n[1800,200](1800,200,0)Your turn",
+            artistNames: singers)
+        precondition(taggedRepeat.map(\.vocalPart) == [.first, .second],
+                     "A repeated line cannot move the handoff past a later plain cue")
+        let sharedOpeningTimestamp = LyricParser.compose(
+            lrc: "[00:01.00]Hello\n[00:01.00](Second Singer)\n[00:02.00]Stay",
+            translation: nil,
+            words: "[1000,100](1000,100,0)（First Singer）\n[1000,200](1000,200,0)Hello\n[2000,200](2000,200,0)Stay",
+            artistNames: singers)
+        precondition(sharedOpeningTimestamp.map(\.vocalPart) == [.first, .second],
+                     "A unique match retains the source order of cues at the same timestamp")
+        let standaloneOpeningCue = LyricParser.compose(
+            lrc: "[00:00.95](First Singer)\n[00:01.00]Hello\n[00:02.00]Stay",
+            translation: nil,
+            words: "[900,100](900,100,0)（Second Singer）\n[1100,200](1100,200,0)Hello!\n[2000,200](2000,200,0)Stay",
+            artistNames: singers)
+        precondition(standaloneOpeningCue.map(\.vocalPart) == [.second, .second],
+                     "A standalone plain opening cue cannot undo the timed opening cue")
+        let timedOnlyOpener = LyricParser.compose(
+            lrc: "[00:00.95](Second Singer)\n[00:01.00]Your turn\n[00:02.00]Your turn\n[00:03.00]Stay",
+            translation: nil,
+            words: "[900,100](900,100,0)（First Singer）\n[1100,100](1100,100,0)Oh\n[1200,200](1200,200,0)Your turn\n[2000,200](2000,200,0)Your turn\n[3000,200](3000,200,0)Stay",
+            artistNames: singers)
+        precondition(timedOnlyOpener.map(\.vocalPart) == [.first, .second, .second, .second],
+                     "A timed-only opener must leave the next matched line's singer cue eligible")
+        let repeatedOpener = LyricParser.compose(
+            lrc: "[00:00.95](Second Singer)\n[00:01.00]Oh\n[00:01.50]Stay",
+            translation: nil,
+            words: "[900,100](900,100,0)（First Singer）\n[1000,200](1000,200,0)Oh\n[1400,100](1400,100,0)Oh\n[1500,200](1500,200,0)Stay",
+            artistNames: singers)
+        precondition(repeatedOpener.map(\.vocalPart) == [.first, .first, .first],
+                     "A later repeat cannot displace the best match on the timed opener")
+        let repeatedDuet = LyricParser.compose(
+            lrc: "[00:09.00](Second Singer)\n[00:10.00]Oh\n[00:10.20](First Singer)\n[00:10.30]Hey\n[00:10.80]Oh",
+            translation: nil, words: "[9500,300](9500,300,0)Oh\n[9800,500](9800,500,0)Hey\n[10300,400](10300,400,0)Oh",
+            artistNames: singers)
+        precondition(repeatedDuet.map(\.vocalPart) == [.second, .first, .first])
+        let sharedTimestamp = LyricParser.compose(
+            lrc: "[00:01](First Singer)\n[00:03]Your turn\n[00:03](AC/DC)\n[00:04]My answer\n[00:05](First Singer & AC/DC)\n[00:06]Together",
+            translation: "[00:04.00](AC/DC)\n[00:04.25]回答\n[00:06.00](First Singer & AC/DC)\n[00:06.00]一起",
+            words: nil, artistNames: ["First Singer", "AC/DC"])
+        precondition(sharedTimestamp.map(\.text) == ["Your turn", "My answer", "Together"])
+        precondition(sharedTimestamp.map(\.vocalPart) == [.first, .second, .together])
+        precondition(sharedTimestamp.map(\.translation) == [nil, "回答", "一起"])
+        let unmarked = LyricParser.compose(lrc: "[00:01](Again)\n[00:02]Your turn", translation: nil,
+                                          words: nil, artistNames: singers)
+        precondition(unmarked.count == 2 && unmarked.allSatisfy { $0.vocalPart == nil })
+        let cuesOnly = LyricParser.compose(lrc: "[00:01](First Singer)", translation: "[00:01]你好",
+                                          words: nil, artistNames: singers)
+        precondition(cuesOnly.isEmpty)
+        print("PASS duet cues, plain and timed alignment, and parenthesized lyrics")
+
+        let seekLines = [LyricLine(time: 0, text: "First"), LyricLine(time: 1.234, text: "Second")]
+        let seekTarget = CMTime(seconds: seekLines[1].time, preferredTimescale: 1_000)
+        precondition(seekTarget.seconds == seekLines[1].time)
+        precondition(LyricLine.activeIndex(in: seekLines, at: seekTarget.seconds - 1.0 / 44_100) == 1)
+        precondition(LyricLine.activeIndex(in: seekLines, at: 1.233) == 0)
+        print("PASS millisecond lyric seeks and sample rounding")
+
         for address in ["https://api.example.com", "https://api.example.com/ncm", "http://127.0.0.1:3000", "http://192.168.1.5:3000", "http://10.0.0.2", "http://172.16.0.1", "http://music.local:3000"] {
             _ = try APIClient.validatedURL(address)
         }

@@ -129,6 +129,11 @@ actor NativeNetEase {
                 "uid": integer("uid"), "limit": integer("limit", default: 50),
                 "offset": integer("offset", default: 0), "includeVideo": true
             ], .weapi)
+        case "playlist/subscribe":
+            let type = try integer("t")
+            guard type == 1 || type == 2 else { throw MusicError.message("歌单收藏操作无效。") }
+            let endpoint = type == 1 ? "/api/playlist/subscribe" : "/api/playlist/unsubscribe"
+            return try await send(endpoint, ["id": integer("id")])
         case "likelist":
             return try await send("/api/song/like/get", ["uid": integer("uid")])
         case "like":

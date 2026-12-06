@@ -85,10 +85,20 @@ struct UserProfile: Decodable, Sendable {
     let avatarUrl: String?
 }
 
-struct LyricWord: Equatable, Sendable {
+struct LyricWord: Hashable, Sendable {
     let start: Double
     let duration: Double
     let text: String
+
+    func progress(at time: Double) -> Double {
+        guard time >= start else { return 0 }
+        guard duration > 0 else { return 1 }
+        return min((time - start) / duration, 1)
+    }
+}
+
+enum LyricVocalPart: Equatable, Sendable {
+    case first, second, together
 }
 
 struct LyricLine: Identifiable, Equatable, Sendable {
@@ -96,7 +106,37 @@ struct LyricLine: Identifiable, Equatable, Sendable {
     let text: String
     var translation: String? = nil
     var words: [LyricWord] = []
+    var vocalPart: LyricVocalPart? = nil
     var id: Double { time }
+
+    func karaokeSegments(estimatedDuration: Double) -> [LyricWord] {
+        guard words.isEmpty else { return words }
+        let breaks: Set<Character> = ["，", "。", "、", "？", "！", "；", ",", ".", "?", "!", ";", "…", "—"]
+        var phrases: [String] = []
+        var phrase = ""
+        var endsPhrase = false
+        for character in text {
+            let pause = breaks.contains(character) || character.isNewline
+            if endsPhrase && !pause && !character.isWhitespace {
+                phrases.append(phrase)
+                phrase = ""
+                endsPhrase = false
+            }
+            phrase.append(character)
+            endsPhrase = endsPhrase || pause
+        }
+        if !phrase.isEmpty { phrases.append(phrase) }
+        let pauses = max(0, phrases.count - 1)
+        let pauseLength = min(0.28, estimatedDuration * 0.24 / Double(max(1, pauses)))
+        let sungDuration = estimatedDuration - Double(pauses) * pauseLength
+        let total = Double(max(1, text.count))
+        var start = time
+        return phrases.map { phrase in
+            let duration = sungDuration * Double(phrase.count) / total
+            defer { start += duration + pauseLength }
+            return LyricWord(start: start, duration: duration, text: phrase)
+        }
+    }
 
     func sungCharacters(at time: Double) -> Double {
         var count = 0.0
@@ -113,11 +153,13 @@ struct LyricLine: Identifiable, Equatable, Sendable {
     }
 
     static func activeIndex(in lines: [Self], at time: Double) -> Int? {
+        // The media clock may round a seek to a nearby audio sample.
+        let position = time + 0.0005
         var lower = 0
         var upper = lines.count
         while lower < upper {
             let middle = lower + (upper - lower) / 2
-            if lines[middle].time <= time { lower = middle + 1 }
+            if lines[middle].time <= position { lower = middle + 1 }
             else { upper = middle }
         }
         return lower > 0 ? lower - 1 : nil
@@ -125,10 +167,19 @@ struct LyricLine: Identifiable, Equatable, Sendable {
 }
 
 enum LyricParser {
-    static func compose(lrc: String, translation: String?, words: String?) -> [LyricLine] {
+    static func compose(lrc: String, translation: String?, words: String?, artistNames: [String] = []) -> [LyricLine] {
         var lines = parseWords(words ?? "")
-        if lines.isEmpty { lines = parse(lrc) }
-        let translated = parse(translation ?? "").filter {
+        let duet = Duet(artistNames: artistNames)
+        if let duet {
+            let plain = duet.tagged(parse(lrc))
+            let timed = duet.tagged(lines)
+            lines = timed.isEmpty ? plain.map(\.lyric) : duet.reconciled(timed, with: plain)
+        } else if lines.isEmpty {
+            lines = parse(lrc)
+        }
+        guard !lines.isEmpty else { return [] }
+        let translationLines = parse(translation ?? "")
+        let translated = (duet?.tagged(translationLines).map(\.lyric) ?? translationLines).filter {
             let text = $0.text.trimmingCharacters(in: .whitespaces)
             return !text.isEmpty && text != "//"
         }
@@ -149,9 +200,145 @@ enum LyricParser {
         return lines
     }
 
+    private struct Duet {
+        struct Cue {
+            let part: LyricVocalPart
+            let time: Double
+            let index: Int
+        }
+
+        struct TaggedLine {
+            let lyric: LyricLine
+            let cue: Cue?
+        }
+
+        let first: String
+        let second: String
+
+        init?(artistNames: [String]) {
+            let names = artistNames.map(Self.normalized)
+            guard names.count == 2, !names[0].isEmpty, !names[1].isEmpty, names[0] != names[1] else { return nil }
+            first = names[0]
+            second = names[1]
+        }
+
+        static func normalized(_ text: String) -> String {
+            text.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+
+        func tagged(_ lines: [LyricLine]) -> [TaggedLine] {
+            var activeCue: Cue?
+            var pendingCue: Cue?
+            var cueIndex = 0
+            return lines.compactMap { line in
+                let sections = line.text.split(separator: "\n", omittingEmptySubsequences: false)
+                var sung: [Substring] = []
+                var rowCue: Cue?
+                for section in sections {
+                    if let next = cue(String(section)) {
+                        cueIndex += 1
+                        pendingCue = Cue(part: next, time: line.time, index: cueIndex)
+                    } else {
+                        if sung.isEmpty {
+                            rowCue = pendingCue
+                            pendingCue = nil
+                        }
+                        sung.append(section)
+                    }
+                }
+                guard !sung.isEmpty else { return nil }
+                var row = sung.count == sections.count ? line : LyricLine(time: line.time, text: sung.joined(separator: "\n"))
+                if let rowCue { activeCue = rowCue }
+                row.vocalPart = activeCue?.part
+                return TaggedLine(lyric: row, cue: activeCue)
+            }
+        }
+
+        func reconciled(_ timed: [TaggedLine], with plain: [TaggedLine]) -> [LyricLine] {
+            guard plain.contains(where: { $0.cue != nil }) else { return timed.map(\.lyric) }
+            let matchTolerance = 1.0
+            let byText = Dictionary(grouping: plain) { Self.normalized($0.lyric.text) }
+            let timedText = timed.map { Self.normalized($0.lyric.text) }
+            let timedCounts = timedText.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+            // A line that occurs once in both tracks can align nearby handoffs across the two clocks.
+            let anchors = zip(timed, timedText).compactMap { row, text -> (time: Double, offset: Double)? in
+                guard timedCounts[text] == 1, let matches = byText[text], matches.count == 1 else { return nil }
+                let offset = matches[0].lyric.time - row.lyric.time
+                return abs(offset) < matchTolerance ? (row.lyric.time, offset) : nil
+            }
+
+            var timedCueIndex = 0
+            var minimumPlainCueIndex = 1
+            return timed.enumerated().map { index, tagged in
+                var row = tagged.lyric
+                let timedCue = tagged.cue
+                let startsHandoff = timedCue.map { $0.index != timedCueIndex } ?? false
+                let text = timedText[index]
+                let candidates = byText[text] ?? []
+                let nearest = candidates.lazy.filter { startsHandoff || ($0.cue?.index ?? 0) >= minimumPlainCueIndex }.min {
+                    abs($0.lyric.time - row.time) < abs($1.lyric.time - row.time)
+                }
+                let match = nearest.flatMap { abs($0.lyric.time - row.time) < matchTolerance ? $0 : nil }
+                if startsHandoff, let timedCue {
+                    timedCueIndex = timedCue.index
+                    let activePlainCue: Cue?
+                    if candidates.count == 1, timedCounts[text] == 1, let match {
+                        // The matched row preserves the order of plain cues that share a timestamp.
+                        activePlainCue = match.cue
+                    } else {
+                        let anchor = anchors.min { abs($0.time - timedCue.time) < abs($1.time - timedCue.time) }
+                        let offset = anchor?.offset ?? 0
+                        let plainTime = timedCue.time + offset
+                        let cueAtMarker = plain.last { ($0.cue?.time ?? .infinity) <= plainTime + 0.0005 }?.cue
+                        // The plain opener can correspond to the first timed row or follow a timed-only ad-lib.
+                        if cueAtMarker == nil, index == 0, let opening = plain.first, let cue = opening.cue {
+                            let openingTime = opening.lyric.time
+                            let openingText = Self.normalized(opening.lyric.text)
+                            let openingMatch = timed.indices.lazy.filter { candidate in
+                                timedText[candidate] == openingText
+                                    && abs(timed[candidate].lyric.time - openingTime) < matchTolerance
+                            }.min {
+                                abs(timed[$0].lyric.time + offset - openingTime)
+                                    < abs(timed[$1].lyric.time + offset - openingTime)
+                            }
+                            let isTimedOpener = openingMatch.map { $0 == index }
+                                ?? (openingTime <= row.time + offset + 0.0005)
+                            activePlainCue = isTimedOpener ? cue : nil
+                        } else {
+                            activePlainCue = cueAtMarker
+                        }
+                    }
+                    // An explicit handoff takes precedence over the plain cue active at that point.
+                    if let activePlainCue { minimumPlainCueIndex = max(minimumPlainCueIndex, activePlainCue.index + 1) }
+                } else if let matchedCue = match?.cue {
+                    row.vocalPart = matchedCue.part
+                    minimumPlainCueIndex = matchedCue.index
+                }
+                return row
+            }
+        }
+
+        private func cue(_ marker: String) -> LyricVocalPart? {
+            let label = Self.normalized(marker)
+            guard (label.hasPrefix("(") && label.hasSuffix(")"))
+                || (label.hasPrefix("[") && label.hasSuffix("]")) else { return nil }
+            let name = String(label.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+            if name == first { return .first }
+            if name == second { return .second }
+            let shared = name.indices.contains { index in
+                guard "&+/、".contains(name[index]) else { return false }
+                let left = name[..<index].trimmingCharacters(in: .whitespaces)
+                let right = name[name.index(after: index)...].trimmingCharacters(in: .whitespaces)
+                return (left == first && right == second) || (left == second && right == first)
+            }
+            return shared ? .together : nil
+        }
+    }
+
     static func parseWords(_ text: String) -> [LyricLine] {
         let linePattern = try! NSRegularExpression(pattern: #"^\[(\d+),(\d+)\]"#)
-        let wordPattern = try! NSRegularExpression(pattern: #"\((\d+),(\d+),\d+\)([^(]*)"#)
+        let wordPattern = try! NSRegularExpression(pattern: #"\((\d+),(\d+),\d+\)(.*?)(?=\(\d+,\d+,\d+\)|$)"#)
         var lines: [LyricLine] = []
         for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces) as NSString

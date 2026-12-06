@@ -62,6 +62,40 @@ private struct RemoteArtwork<Placeholder: View>: View {
     }
 }
 
+extension View {
+    /// Keeps scrolled content from colliding with the status bar on pages without a navigation bar.
+    @ViewBuilder func statusBarScrim(_ enabled: Bool) -> some View {
+        if enabled {
+            if #available(iOS 26.0, *) {
+                scrollEdgeEffectStyle(.soft, for: .top)
+            } else {
+                self
+            }
+        } else {
+            self
+        }
+    }
+}
+
+struct PageHeader: View {
+    let title: String
+    @Environment(MusicLibrary.self) private var library
+
+    var body: some View {
+        HStack {
+            Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 12)
+            Button { library.showSettings = true } label: {
+                AccountAvatar(url: secureArtworkURL(library.profile?.avatarUrl))
+                    .scaleEffect(1.2)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("账号与连接设置")
+        }
+    }
+}
+
 struct AccountAvatar: View {
     let url: URL?
 

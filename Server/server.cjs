@@ -1,6 +1,7 @@
 const { createServer } = require('node:http')
 const api = require('@neteasecloudmusicapienhanced/api')
 const generateConfig = require('@neteasecloudmusicapienhanced/api/generateConfig')
+const neteaseRequest = require('@neteasecloudmusicapienhanced/api/util/request')
 
 const routes = new Map([
   ['/personalized', ['personalized', ['limit']]],
@@ -14,7 +15,8 @@ const routes = new Map([
   ['/login/qr/check', ['login_qr_check', ['key']]],
   ['/captcha/sent', ['captcha_sent', ['phone', 'ctcode']]],
   ['/login/cellphone', ['login_cellphone', ['phone', 'countrycode', 'captcha']]],
-  ['/user/playlist', ['user_playlist', ['uid', 'limit']]],
+  ['/user/playlist', ['user_playlist', ['uid', 'limit', 'offset']]],
+  ['/playlist/subscribe', ['playlist_subscribe', ['id', 't']]],
   ['/likelist', ['likelist', ['uid']]],
   ['/like', ['like', ['id', 'like']]],
 ])
@@ -69,8 +71,24 @@ async function handle(request, response) {
     send(response, 400, { code: 400, message: '请输入短信验证码。' })
     return
   }
+  if (method === 'playlist_subscribe') {
+    if (!params.cookie) {
+      send(response, 401, { code: 301, message: '请先登录网易云账号。' })
+      return
+    }
+    if (!/^[1-9]\d*$/.test(params.id ?? '') || (params.t !== '1' && params.t !== '2')) {
+      send(response, 400, { code: 400, message: '歌单收藏参数无效。' })
+      return
+    }
+  }
   try {
-    const result = await api[method](params)
+    const result = method === 'playlist_subscribe'
+      ? await neteaseRequest(
+        params.t === '1' ? '/api/playlist/subscribe' : '/api/playlist/unsubscribe',
+        { id: params.id },
+        { crypto: 'eapi', cookie: params.cookie }
+      )
+      : await api[method](params)
     send(response, result.status, result.body)
   } catch (failure) {
     const status = Number.isInteger(failure?.status) && failure.status >= 400 && failure.status <= 599
