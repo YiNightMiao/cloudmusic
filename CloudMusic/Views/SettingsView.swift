@@ -43,6 +43,8 @@ struct SettingsView: View {
                     ForEach([MusicSource.kugou, .qq], id: \.self) { source in
                         if accounts.isSignedIn(to: source) {
                             LabeledContent(source.title, value: "已登录")
+                            // The services expire sessions without telling us, so signing in again is always offered.
+                            Button("重新登录\(source.title)") { signingIn = source }
                             Button("退出\(source.title)", role: .destructive) { accounts.signOut(of: source) }
                         } else {
                             Button { signingIn = source } label: {
