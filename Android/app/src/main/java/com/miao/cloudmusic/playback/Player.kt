@@ -1,0 +1,162 @@
+package com.miao.cloudmusic.playback
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player as MediaPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.MoreExecutors
+import com.miao.cloudmusic.data.Library
+import com.miao.cloudmusic.data.LyricLine
+import com.miao.cloudmusic.data.MusicException
+import com.miao.cloudmusic.data.Song
+import com.miao.cloudmusic.data.secureArtwork
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** What the interface shows about playback. It drives the player that lives in [PlaybackService]. */
+object Player {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var controller: MediaController? = null
+    private var pending: (() -> Unit)? = null
+    private var lyricsJob: Job? = null
+
+    var queue by mutableStateOf<List<Song>>(emptyList())
+        private set
+    var song by mutableStateOf<Song?>(null)
+        private set
+    var isPlaying by mutableStateOf(false)
+        private set
+    var isBuffering by mutableStateOf(false)
+        private set
+    var lyrics by mutableStateOf<List<LyricLine>>(emptyList())
+        private set
+    var lyricsLoading by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+
+    /** Seconds. Read it once per frame; it is not observable. */
+    val position: Double get() = (controller?.currentPosition ?: 0L).coerceAtLeast(0L) / 1000.0
+
+    /** Seconds, falling back to the catalogue length until the stream reports its own. */
+    val duration: Double
+        get() = controller?.duration?.takeIf { it > 0 }?.div(1000.0) ?: song?.duration ?: 0.0
+
+    fun attach(context: Context) {
+        if (controller != null || pending != null) return
+        val app = context.applicationContext
+        val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java)))
+            .buildAsync()
+        pending = {}
+        future.addListener({
+            val connected = runCatching { future.get() }.getOrNull() ?: return@addListener
+            controller = connected
+            connected.addListener(listener)
+            sync()
+            pending?.invoke()
+            pending = null
+        }, MoreExecutors.directExecutor())
+    }
+
+    fun play(song: Song, queue: List<Song>) {
+        val start = queue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+        val songs = queue.ifEmpty { listOf(song) }
+        val action = {
+            this.queue = songs
+            error = null
+            controller?.run {
+                setMediaItems(songs.map(::item), start, 0L)
+                prepare()
+                play()
+            }
+            Unit
+        }
+        if (controller == null) pending = action else action()
+    }
+
+    fun toggle() {
+        val player = controller ?: return
+        if (player.isPlaying) player.pause()
+        else {
+            if (player.playbackState == MediaPlayer.STATE_IDLE) player.prepare()
+            player.play()
+        }
+    }
+
+    fun next() { controller?.seekToNextMediaItem() }
+
+    fun previous() {
+        val player = controller ?: return
+        // As in Apple Music, going back first restarts a song that is already under way.
+        if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0)
+        else player.seekToPreviousMediaItem()
+    }
+
+    fun seek(seconds: Double) { controller?.seekTo((seconds * 1000).toLong()) }
+
+    fun jump(index: Int) {
+        controller?.run {
+            seekTo(index, 0L)
+            play()
+        }
+    }
+
+    private fun item(song: Song) = MediaItem.Builder()
+        .setMediaId(song.id.toString())
+        .setUri(Uri.parse("${PlaybackService.SCHEME}://song/${song.id}"))
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(song.name)
+                .setArtist(song.artistName)
+                .setAlbumTitle(song.album)
+                .setArtworkUri(secureArtwork(song.artwork, 600)?.let(Uri::parse))
+                .build()
+        )
+        .build()
+
+    private fun sync() {
+        val player = controller ?: return
+        isPlaying = player.isPlaying
+        isBuffering = player.playbackState == MediaPlayer.STATE_BUFFERING
+        val id = player.currentMediaItem?.mediaId?.toLongOrNull()
+        val current = queue.firstOrNull { it.id == id }
+        if (current?.id != song?.id) {
+            song = current
+            loadLyrics(current)
+        }
+    }
+
+    private fun loadLyrics(song: Song?) {
+        lyricsJob?.cancel()
+        lyrics = emptyList()
+        lyricsLoading = song != null
+        if (song == null) return
+        lyricsJob = scope.launch {
+            val lines = try { Library.api.lyrics(song) } catch (_: MusicException) { emptyList() }
+            lyrics = lines
+            lyricsLoading = false
+        }
+    }
+
+    private val listener = object : MediaPlayer.Listener {
+        override fun onEvents(player: MediaPlayer, events: MediaPlayer.Events) = sync()
+
+        override fun onPlayerError(failure: PlaybackException) {
+            // The service explains unplayable songs in the cause of the load error.
+            var cause: Throwable? = failure
+            while (cause?.cause != null) cause = cause.cause
+            error = cause?.message?.takeIf { it.any { character -> character.code > 0x2E80 } }
+                ?: "播放失败，请稍后再试。"
+        }
+    }
+}
