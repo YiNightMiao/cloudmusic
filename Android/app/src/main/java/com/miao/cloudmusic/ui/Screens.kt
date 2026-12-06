@@ -437,14 +437,41 @@ private fun ExternalLogin(source: Source, onClose: () -> Unit) {
                         // Both sites only offer their full sign-in dialog to desktop browsers.
                         settings.userAgentString = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
                         settings.useWideViewPort = true
-                        // 酷狗 lays out 1000 points of content inside a much wider page, so fitting the
-                        // whole page leaves it small with a blank strip. Fit the content instead.
+                        // Zooming out to fit all of 酷狗's page would shrink its 1000 points of content
+                        // to a narrow column, so the zoom is set to fit that content instead.
                         if (source == Source.Kugou) setInitialScale(context.resources.displayMetrics.widthPixels * 100 / 1000)
                         else settings.loadWithOverviewMode = true
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         cookies.setAcceptThirdPartyCookies(this, true)
-                        webViewClient = WebViewClient()
+                        webViewClient = object : WebViewClient() {
+                            // 酷狗 puts 1000 points of content in a much wider page and centers its
+                            // 440-point sign-in dialog in that page. The page is told to be as wide as
+                            // its content, and the dialog is opened and stretched across the screen.
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                if (source != Source.Kugou) return
+                                view.evaluateJavascript(
+                                    """
+                                    (function () {
+                                      if (document.getElementById('cloudmusic')) return;
+                                      var meta = document.createElement('meta');
+                                      meta.name = 'viewport';
+                                      meta.content = 'width=1000';
+                                      document.head.appendChild(meta);
+                                      var style = document.createElement('style');
+                                      style.id = 'cloudmusic';
+                                      style.textContent = 'html, body { overflow-x: hidden !important }' +
+                                        '#KgPopupLoginBox { position: fixed !important; left: 0 !important; top: 160px !important;' +
+                                        ' margin: 0 !important; transform-origin: 0 0; transform: scale(2.27) }';
+                                      document.head.appendChild(style);
+                                      var open = document.querySelector('.cmhead1_d5._login');
+                                      if (open) open.click();
+                                    })()
+                                    """.trimIndent(),
+                                    null,
+                                )
+                            }
+                        }
                         loadUrl(home)
                     }
                 },
