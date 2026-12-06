@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>云间 — 用你喜欢的方式，听网易云</title>
+<meta name="description" content="云间是一款原生 SwiftUI 网易云音乐客户端，带来逐字歌词、液态玻璃界面，支持 iPhone、iPad 和 Apple Watch。">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="defs" aria-hidden="true">
+  <filter id="liquid" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.008 0.012" numOctaves="2" seed="7" result="noise">
+      <animate attributeName="baseFrequency" dur="18s" values="0.008 0.012;0.012 0.008;0.008 0.012" repeatCount="indefinite"/>
+    </feTurbulence>
+    <feGaussianBlur in="noise" stdDeviation="2" result="soft"/>
+    <feDisplacementMap in="SourceGraphic" in2="soft" scale="46" xChannelSelector="R" yChannelSelector="G"/>
+    <feGaussianBlur stdDeviation="5"/>
+    <feColorMatrix type="saturate" values="1.7"/>
+  </filter>
+</svg>
+
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+<header class="nav glass" data-glass>
+  <a class="brand" href="#top"><img src="assets/icon.png" alt="" width="26" height="26">云间</a>
+  <nav>
+    <a href="#lyrics">歌词</a>
+    <a href="#player">播放器</a>
+    <a href="#devices">设备</a>
+    <a href="#search">搜索</a>
+  </nav>
+  <a class="pill" href="https://github.com/YiNightMiao/cloudmusic/releases">下载</a>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <p class="eyebrow reveal">云间 · 原生 SwiftUI</p>
+    <h1 class="reveal">你的网易云。<br><span class="grad">换一种听法。</span></h1>
+    <p class="lead reveal">逐字亮起的歌词，悬浮的液态玻璃，从 iPhone 到 iPad 再到手腕。</p>
+    <div class="cta reveal">
+      <a class="button glass" data-glass href="https://github.com/YiNightMiao/cloudmusic/releases">获取 IPA</a>
+      <a class="link" href="https://github.com/YiNightMiao/cloudmusic">在 GitHub 查看源代码 ›</a>
+    </div>
+    <div class="stage" data-parallax>
+      <figure class="phone side left" data-depth="-0.10"><img src="assets/home-state.jpg" alt="云间主页" loading="eager"></figure>
+      <figure class="phone center" data-depth="0.06"><img src="assets/lyrics.jpg" alt="云间歌词页"></figure>
+      <figure class="phone side right" data-depth="-0.10"><img src="assets/player.jpg" alt="云间播放器"></figure>
+      <div class="floating glass mini" data-glass data-depth="0.22">
+        <img src="assets/dusk.jpg" alt="">
+        <div><b>风经过的地方</b><span>云间音乐</span></div>
+        <svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M4 5l8 7-8 7zM12 5l8 7-8 7z"/></svg>
+      </div>
+    </div>
+  </section>
+
+  <section id="lyrics" class="feature">
+    <div class="copy">
+      <p class="eyebrow reveal">逐字歌词</p>
+      <h2 class="reveal">每个字，<br>都踩在拍子上。</h2>
+      <p class="reveal">唱到的字逐渐亮起、轻轻抬升，长音慢慢铺开，空拍时停下来等你。当前句清晰，前后句随距离淡入模糊。</p>
+      <p class="reveal">两个人唱的歌，歌词分列左右，翻译跟着各自的那一行。</p>
+    </div>
+    <div class="lyric-card glass reveal" data-glass>
+      <div class="lyric-art"><img src="assets/dusk.jpg" alt=""><div><b>风经过的地方</b><span>云间音乐</span></div></div>
+      <div class="lyric-window"><div class="lyric-list" id="lyricList"></div></div>
+    </div>
+  </section>
+
+  <section id="player" class="showcase">
+    <p class="eyebrow reveal">播放器</p>
+    <h2 class="reveal">封面化成背景，<br>控件退到一旁。</h2>
+    <p class="lead reveal">专辑颜色铺满整块屏幕。播放时控件自动隐去，轻点即回。下拉一下，收进标签栏上方的迷你播放器。</p>
+    <div class="bento">
+      <article class="tile glass reveal" data-glass>
+        <h3>液态玻璃标签栏</h3>
+        <p>iOS 26 上标签栏悬浮在内容之上，向下滚动时迷你播放器随之收拢。</p>
+        <div class="tabbar-demo">
+          <div class="tabbar glass" data-glass><span class="on">主页</span><span>发现</span><span>资料库</span></div>
+          <div class="orb glass" data-glass><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg></div>
+        </div>
+      </article>
+      <article class="tile glass reveal tall" data-glass>
+        <h3>歌单，一目了然</h3>
+        <p>创建的和收藏的歌单分开陈列。</p>
+        <img src="assets/playlist.jpg" alt="歌单详情">
+      </article>
+      <article class="tile glass reveal" data-glass>
+        <h3>扫码即登录</h3>
+        <p>用网易云音乐扫一扫，头像、歌单和喜欢的音乐都在。内置网络层，无需另外架设服务。</p>
+        <div class="qr" aria-hidden="true"></div>
+      </article>
+    </div>
+  </section>
+
+  <section id="devices" class="devices">
+    <p class="eyebrow reveal">iPhone · iPad · Apple Watch</p>
+    <h2 class="reveal">大屏舒展，<br>手腕上也能切歌。</h2>
+    <div class="ipad reveal" data-tilt><img src="assets/ipad.jpg" alt="iPad 横屏播放器"></div>
+    <div class="watch-row">
+      <div class="watch reveal">
+        <div class="watch-screen">
+          <img src="assets/dusk.jpg" alt="">
+          <b>风经过的地方</b><span>云间音乐</span>
+          <div class="watch-keys"><i></i><i class="play"></i><i></i></div>
+        </div>
+      </div>
+      <div class="copy">
+        <h3 class="reveal">Apple Watch 伴侣 App</h3>
+        <p class="reveal">查看正在播放，暂停、切歌，或者挑一个歌单让 iPhone 开始播放。随 iPhone App 一并安装。</p>
+        <ul class="specs reveal">
+          <li><b>iOS 18+</b><span>iPhone</span></li>
+          <li><b>iPadOS 18+</b><span>竖屏、横屏、分屏</span></li>
+          <li><b>watchOS 11+</b><span>Apple Watch</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="search" class="search">
+    <p class="eyebrow reveal">统一搜索</p>
+    <h2 class="reveal">一个搜索框，<br>三个曲库。</h2>
+    <p class="lead reveal">输入一次，网易云音乐、酷狗音乐和 QQ 音乐的结果按来源分组呈现。</p>
+    <div class="searchbox glass reveal" data-glass>
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>
+      <span id="typed"></span><i class="caret"></i>
+    </div>
+    <div class="sources">
+      <div class="source glass reveal" data-glass style="--c:#ff3b5c"><b>网易云音乐</b><span>晴天 · 周杰伦</span><span>晴天 (Live) · 周杰伦</span></div>
+      <div class="source glass reveal" data-glass style="--c:#2ea7ff"><b>酷狗音乐</b><span>晴天 · 周杰伦</span><span>晴天 (钢琴版)</span></div>
+      <div class="source glass reveal" data-glass style="--c:#31d07a"><b>QQ 音乐</b><span>晴天 · 周杰伦</span><span>晴天和猫 · 花粥</span></div>
+    </div>
+    <p class="note reveal">酷狗与 QQ 音乐的结果会在网易云查找同一首歌播放。</p>
+  </section>
+
+  <section class="final">
+    <img class="reveal" src="assets/icon.png" alt="云间" width="120" height="120">
+    <h2 class="reveal">现在就听。</h2>
+    <p class="lead reveal">开源，免费。IPA 为未签名版本，需自行签名后安装。</p>
+    <div class="cta reveal">
+      <a class="button glass" data-glass href="https://github.com/YiNightMiao/cloudmusic/releases">下载最新版本</a>
+      <a class="link" href="https://github.com/YiNightMiao/cloudmusic">GitHub ›</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>云间是第三方开源客户端，与网易云音乐、酷狗音乐、QQ 音乐及 Apple 均无关联。相关名称与商标归各自所有者所有。</p>
+  <p>以 Apache License 2.0 发布 · <a href="https://github.com/YiNightMiao/cloudmusic">github.com/YiNightMiao/cloudmusic</a></p>
+</footer>
+<script src="main.js"></script>
+</body>
+</html>
