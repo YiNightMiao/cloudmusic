@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -73,6 +74,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -81,6 +83,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -342,7 +345,8 @@ private fun TabBar(selected: Int, backdrop: LayerBackdrop, width: Dp, fold: Floa
             }
             .padding(4.dp),
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Touches are mapped to tabs from the left edge, so the tabs keep that order in every locale.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { BoxWithConstraints(Modifier.fillMaxSize()) {
             val cell = maxWidth / tabs.size
             Box(
                 Modifier.offset { androidx.compose.ui.unit.IntOffset((cell.toPx() * bubble.value * (1f - fold)).roundToInt(), 0) }
@@ -378,7 +382,7 @@ private fun TabBar(selected: Int, backdrop: LayerBackdrop, width: Dp, fold: Floa
                 Modifier.align(Alignment.Center).size(26.dp).graphicsLayer { alpha = (fold * 2f - 1f).coerceIn(0f, 1f) },
                 tint = if (selected < tabs.size) Accent else MaterialTheme.colorScheme.onBackground,
             )
-        }
+        } }
     }
 }
 
