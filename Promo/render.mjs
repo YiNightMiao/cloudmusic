@@ -25,6 +25,10 @@ for (let frame = 0; frame < frames; frame++) {
   if (!ffmpeg.stdin.write(image)) await new Promise((resolve) => ffmpeg.stdin.once("drain", resolve));
 }
 ffmpeg.stdin.end();
-await new Promise((resolve) => ffmpeg.on("close", resolve));
+const status = await new Promise((resolve) => ffmpeg.on("close", resolve));
 await browser.close();
+if (status !== 0) {
+  console.error(`ffmpeg exited with ${status}; ${output} is not usable`);
+  process.exit(1);
+}
 console.log(`${frames} frames -> ${output}`);
