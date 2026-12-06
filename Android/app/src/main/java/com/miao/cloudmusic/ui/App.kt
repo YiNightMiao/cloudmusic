@@ -73,6 +73,11 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -354,8 +359,16 @@ private fun TabBar(selected: Int, backdrop: LayerBackdrop, width: Dp, fold: Floa
             Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fold * 2f }) {
                 tabs.forEachIndexed { index, (title, icon) ->
                     val tint = if (index == selected) Accent else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.86f)
-                    Column(Modifier.weight(1f).height(BAR - 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(icon, title, Modifier.size(25.dp), tint = tint)
+                    Column(
+                        // The bar picks tabs from raw touches, which a screen reader does not send.
+                        Modifier.weight(1f).height(BAR - 8.dp).semantics(mergeDescendants = true) {
+                            role = Role.Tab
+                            this.selected = index == selected
+                            onClick { onSelect(index); true }
+                        },
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(icon, null, Modifier.size(25.dp), tint = tint)
                         Text(title, color = tint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, lineHeight = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
