@@ -95,13 +95,19 @@ object Player {
         }
     }
 
-    fun next() { controller?.seekToNextMediaItem() }
+    fun next() {
+        controller?.run {
+            seekToNextMediaItem()
+            recover()
+        }
+    }
 
     fun previous() {
         val player = controller ?: return
         // As in Apple Music, going back first restarts a song that is already under way.
         if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0)
         else player.seekToPreviousMediaItem()
+        player.recover()
     }
 
     fun seek(seconds: Double) { controller?.seekTo((seconds * 1000).toLong()) }
@@ -109,8 +115,14 @@ object Player {
     fun jump(index: Int) {
         controller?.run {
             seekTo(index, 0L)
+            recover()
             play()
         }
+    }
+
+    /** A failed load leaves the player idle; switching songs should load the new one. */
+    private fun MediaController.recover() {
+        if (playbackState == MediaPlayer.STATE_IDLE) prepare()
     }
 
     private fun item(song: Song) = MediaItem.Builder()
