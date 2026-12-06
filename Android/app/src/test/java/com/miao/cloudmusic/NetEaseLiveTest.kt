@@ -15,7 +15,7 @@ class NetEaseLiveTest {
     @Test fun guestBrowsingSearchAndLyrics() = runBlocking {
         val playlists = api.recommendedPlaylists(6)
         assertTrue("recommended playlists", playlists.isNotEmpty())
-        val tracks = api.playlistSongs(playlists.first().id, limit = 20)
+        val tracks = api.playlistSongs(playlists.first().id)
         assertTrue("playlist songs", tracks.isNotEmpty())
 
         val songs = api.search("STAY The Kid LAROI")
