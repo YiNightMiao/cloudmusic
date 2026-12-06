@@ -67,7 +67,7 @@ struct SearchView: View {
         }
         .navigationTitle("搜索")
         .searchable(text: $query, prompt: "搜索网易云、酷狗、QQ 音乐")
-        .task(id: SearchKey(query: query, connection: library.connectionID)) {
+        .task(id: SearchKey(query: query, connection: library.connectionID, sessions: accounts.cookies)) {
             generation = UUID()
             songs = []
             external = [:]
@@ -150,4 +150,4 @@ struct SearchView: View {
     }
 }
 
-private struct SearchKey: Equatable { let query: String; let connection: UUID }
+private struct SearchKey: Equatable { let query: String; let connection: UUID; let sessions: [MusicSource: String] }
